@@ -54,6 +54,7 @@ export const WarehousesStore = signalStore(
           }),
       };
     },
+    load: { pageParams: (query, offset, limit) => ({ ...query, offset, limit }) },
     events: warehousesEvents,
     errorMessage: apiError,
     errors: {

@@ -1,43 +1,53 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
+import { type AbstractControl } from '@angular/forms';
 import { MatTabsModule } from '@angular/material/tabs';
 import { RouterLink } from '@angular/router';
-import { PageLayout, UIStateContainerComponent } from '@warehouse/shared';
+import { AUTH_CONFIG } from '@warehouse/auth';
+import { CurrenciesApiService, CurrenciesStore, MASTER_DATA_API_CONFIG } from '@warehouse/master-data';
+import { confirmUnsavedChanges, PageLayout } from '@warehouse/shared';
+import type { Observable } from 'rxjs';
 import { finalize } from 'rxjs';
 
-import { CurrencySelect } from '../../components';
+import {
+  AccountingSettingsSection,
+  EnterpriseSettingsSection,
+  NegativeStockSettingsSection,
+  NumberingSettingsSection,
+} from '../../components';
 import { SettingsStore } from '../../data-access/stores';
 import type {
   AccountingFields,
   AccountingSettings,
+  DocumentNumbering,
   EnterpriseEditableFields,
   EnterpriseSettings,
-  SettingsSnapshot,
-  SettingsUpdate,
 } from '../../types';
-import type { NumberingEditor } from '../types';
+import type { NumberingEditor } from '../../types';
+import {
+  createAccountingForm,
+  createEnterpriseForm,
+  createNegativeStockForm,
+  createNumberingEditors,
+  ENTERPRISE_FIELDS,
+} from '../../util';
 
 @Component({
   selector: 'admin-settings',
-  providers: [SettingsStore],
+  providers: [
+    SettingsStore,
+    CurrenciesApiService,
+    CurrenciesStore,
+    { provide: MASTER_DATA_API_CONFIG, useFactory: () => ({ apiUrl: inject(AUTH_CONFIG).apiUrl }) },
+  ],
   imports: [
-    CurrencySelect,
-    ReactiveFormsModule,
-    MatButtonModule,
-    MatCheckboxModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatSelectModule,
+    PageLayout,
     MatTabsModule,
     RouterLink,
-    PageLayout,
-    UIStateContainerComponent,
+    EnterpriseSettingsSection,
+    AccountingSettingsSection,
+    NegativeStockSettingsSection,
+    NumberingSettingsSection,
   ],
   templateUrl: './admin-settings.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,64 +55,55 @@ import type { NumberingEditor } from '../types';
 export class AdminSettings {
   private readonly store = inject(SettingsStore);
 
-  readonly state = this.store.state;
-  readonly currencies = computed(() => this.store.data()?.currencies ?? []);
-  readonly validationError = signal('');
-  readonly actionError = computed(() => this.store.actionError() || this.validationError());
+  private readonly currencyStore = inject(CurrenciesStore);
+  readonly enterpriseState = this.store.enterpriseState;
+  readonly accountingState = this.store.accountingState;
+  readonly negativeState = this.store.negativeState;
+  readonly numberingState = this.store.numberingState;
+  readonly currenciesState = computed(() => ({ ...this.currencyStore.entityState(), empty: false }));
+  readonly currencies = this.currencyStore.entities;
+  readonly enterpriseError = this.store.enterprise.actionError;
+  readonly accountingError = computed(
+    () =>
+      this.store.accounting.actionError() ||
+      (this.store.validationSection() === 'accounting' ? this.store.validationError() : null),
+  );
+  readonly negativeError = computed(
+    () =>
+      this.store.negative.actionError() ||
+      (this.store.validationSection() === 'negative' ? this.store.validationError() : null),
+  );
+  readonly numberingError = this.store.numbering.actionError;
   readonly costEnabled = signal(false);
   readonly negativeUnavailable = computed(
-    () => this.costEnabled() || !!this.store.data()?.accounting.cost_accounting_enabled,
+    () =>
+      this.store.negative.saving() ||
+      this.costEnabled() ||
+      !this.store.accounting.loaded() ||
+      !!this.store.accounting.error() ||
+      this.store.accounting.loading() ||
+      this.store.accounting.saving() ||
+      !!this.store.accounting.data()?.cost_accounting_enabled,
   );
   readonly scopedNegative = this.store.scopedNegative;
   readonly numbering = signal<NumberingEditor[]>([]);
-  readonly enterpriseFields: readonly {
-    key: keyof EnterpriseEditableFields;
-    label: string;
-    nullable: boolean;
-    multiline?: boolean;
-  }[] = [
-    { key: 'legal_name', label: 'Legal name', nullable: false },
-    { key: 'display_name', label: 'Display name', nullable: false },
-    { key: 'tax_identifier', label: 'Tax identifier number', nullable: true },
-    { key: 'registration_identifier', label: 'Registration identifier number', nullable: true },
-    { key: 'legal_address', label: 'Legal address', nullable: true, multiline: true },
-    { key: 'postal_address', label: 'Postal address', nullable: true, multiline: true },
-    { key: 'contact_details', label: 'Contact details', nullable: true, multiline: true },
-    { key: 'payment_details', label: 'Payment / bank details', nullable: true, multiline: true },
-    { key: 'logo_url', label: 'Logo URL (HTTPS)', nullable: true },
-  ];
-  readonly enterpriseForm = new FormGroup({
-    legal_name: new FormControl('', { nonNullable: true, validators: Validators.maxLength(255) }),
-    display_name: new FormControl('', { nonNullable: true, validators: Validators.maxLength(255) }),
-    tax_identifier: new FormControl('', { nonNullable: true }),
-    registration_identifier: new FormControl('', { nonNullable: true }),
-    legal_address: new FormControl('', { nonNullable: true }),
-    postal_address: new FormControl('', { nonNullable: true }),
-    contact_details: new FormControl('', { nonNullable: true }),
-    payment_details: new FormControl('', { nonNullable: true }),
-    logo_url: new FormControl('', { nonNullable: true, validators: Validators.pattern(/^https:\/\/[^\s]+$/) }),
-  });
-  readonly accountingForm = new FormGroup({
-    currency_id: new FormControl<string | null>(null),
-    cost_accounting_enabled: new FormControl(false, { nonNullable: true }),
-    cost_valuation_method: new FormControl<AccountingFields['cost_valuation_method']>('MOVING_WEIGHTED_AVERAGE', {
-      nonNullable: true,
-    }),
-    changes_locked_through: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.pattern(/^\d{4}-\d{2}-\d{2}$/),
-    }),
-    accounting_timezone: new FormControl('UTC', { nonNullable: true, validators: Validators.required }),
-    vat_enabled: new FormControl(false, { nonNullable: true }),
-    price_entry_mode: new FormControl<AccountingFields['price_entry_mode']>('TAX_EXCLUSIVE', { nonNullable: true }),
-  });
-  readonly negativeForm = new FormGroup({ allowed: new FormControl(false, { nonNullable: true }) });
+  readonly enterpriseForm = createEnterpriseForm();
+  readonly accountingForm = createAccountingForm();
+  readonly negativeForm = createNegativeStockForm();
 
   constructor() {
     this.accountingForm.controls.cost_accounting_enabled.valueChanges.pipe(takeUntilDestroyed()).subscribe(enabled => {
-      if (enabled && (this.negativeForm.getRawValue().allowed || this.store.negativeStockEnabled())) {
+      if (
+        enabled &&
+        (!this.store.negative.loaded() ||
+          this.store.negative.error() ||
+          this.store.negative.loading() ||
+          this.store.negative.saving() ||
+          this.negativeForm.getRawValue().allowed ||
+          this.store.negativeStockEnabled())
+      ) {
         this.accountingForm.controls.cost_accounting_enabled.setValue(false, { emitEvent: false });
-        this.validationError.set(
+        this.store.rejectAccounting(
           'Before enabling cost accounting, disable and save the global negative-stock allowance and clear any enabled scoped overrides.',
         );
 
@@ -115,14 +116,91 @@ export class AdminSettings {
     this.load();
   }
 
-  load(): void {
-    this.validationError.set('');
-    this.store.reload().subscribe(snapshot => this.resetForms(snapshot));
+  canLeave(): boolean {
+    const dirty =
+      this.enterpriseForm.dirty ||
+      this.accountingForm.dirty ||
+      this.negativeForm.dirty ||
+      this.numbering().some(editor => editor.form.dirty);
+    const saving =
+      this.store.enterprise.saving() ||
+      this.store.accounting.saving() ||
+      this.store.negative.saving() ||
+      this.store.numbering.saving();
+
+    return confirmUnsavedChanges(dirty, saving);
   }
 
-  dismissActionError(): void {
-    this.validationError.set('');
-    this.store.dismissActionError();
+  load(): void {
+    if (!this.store.enterprise.loaded() || this.store.enterprise.error()) {
+      this.reloadEnterprise();
+    }
+    if (!this.store.accounting.loaded() || this.store.accounting.error()) {
+      this.reloadAccounting();
+    }
+    if (!this.store.negative.loaded() || this.store.negative.error()) {
+      this.reloadNegative();
+    }
+    if (!this.store.numbering.loaded() || this.store.numbering.error()) {
+      this.reloadNumbering();
+    }
+    if (!this.currencyStore.loaded() || this.currencyStore.error()) {
+      this.loadCurrencies();
+    }
+  }
+
+  reloadEnterprise(): void {
+    if (!this.enterpriseState().pending) {
+      this.store.enterprise.load().subscribe(record => this.resetEnterprise(record));
+    }
+  }
+
+  reloadAccounting(): void {
+    if (!this.accountingState().pending) {
+      this.store.accounting.load().subscribe(record => {
+        this.resetAccounting(record);
+        this.syncNegativeControl();
+      });
+    }
+  }
+
+  reloadNegative(): void {
+    if (!this.negativeState().pending) {
+      this.store.negative.load().subscribe(() => {
+        this.negativeForm.reset({ allowed: this.store.globalNegative()?.value ?? false });
+        this.syncNegativeControl();
+      });
+    }
+  }
+
+  reloadNumbering(): void {
+    if (!this.numberingState().pending) {
+      this.store.numbering.load().subscribe(page => this.resetNumbering(page.entities));
+    }
+  }
+
+  loadCurrencies(): void {
+    if (!this.currencyStore.loading()) {
+      this.currencyStore.loadAll({ limit: 100, offset: 0 }).subscribe();
+    }
+  }
+
+  dismissEnterpriseError(): void {
+    this.store.enterprise.dismissActionError();
+  }
+
+  dismissAccountingError(): void {
+    this.store.accounting.dismissActionError();
+    this.store.dismissValidation();
+  }
+
+  dismissNegativeError(): void {
+    this.store.negative.dismissActionError();
+    this.store.dismissValidation();
+  }
+
+  dismissNumberingError(): void {
+    this.store.numbering.dismissActionError();
   }
 
   saveEnterprise(): void {
@@ -143,7 +221,7 @@ export class AdminSettings {
       payment_details: raw.payment_details || null,
       logo_url: raw.logo_url || null,
     };
-    this.save({ section: 'enterprise', values }, snapshot => this.resetEnterprise(snapshot.enterprise));
+    this.save(this.store.saveEnterprise(values), this.enterpriseForm, record => this.resetEnterprise(record));
   }
 
   saveAccounting(): void {
@@ -159,7 +237,7 @@ export class AdminSettings {
       accounting_timezone: raw.accounting_timezone.trim(),
       changes_locked_through: raw.changes_locked_through || null,
     };
-    this.save({ section: 'accounting', values }, snapshot => this.resetAccounting(snapshot.accounting));
+    this.save(this.store.saveAccounting(values), this.accountingForm, record => this.resetAccounting(record));
   }
 
   saveNegative(): void {
@@ -167,7 +245,7 @@ export class AdminSettings {
       return;
     }
 
-    this.save({ section: 'negative', value: this.negativeForm.getRawValue().allowed }, () => {
+    this.save(this.store.saveNegative(this.negativeForm.getRawValue().allowed), this.negativeForm, () => {
       this.negativeForm.reset({ allowed: this.store.globalNegative()?.value ?? false });
     });
   }
@@ -179,48 +257,19 @@ export class AdminSettings {
       return;
     }
 
-    this.save(
-      { section: 'numbering', documentType: editor.record.document_type, values: editor.form.getRawValue() },
-      snapshot => {
-        const record = snapshot.numbering.find(rule => rule.document_type === editor.record.document_type);
-        if (record) {
-          editor.record = record;
-          editor.form.reset(record);
-        }
-      },
-    );
+    this.save(this.store.saveNumbering(editor.record, editor.form.getRawValue()), editor.form, record => {
+      editor.record = record;
+      editor.form.reset(record);
+    });
   }
 
-  documentLabel(type: string): string {
-    return type
-      .toLowerCase()
-      .split('_')
-      .map(word => word[0].toUpperCase() + word.slice(1))
-      .join(' ');
-  }
-
-  private resetForms(snapshot: SettingsSnapshot): void {
-    this.resetEnterprise(snapshot.enterprise);
-    this.resetAccounting(snapshot.accounting);
-    this.negativeForm.reset({ allowed: this.store.globalNegative()?.value ?? false });
-    this.syncNegativeControl();
-    this.numbering.set(
-      snapshot.numbering.map(record => ({
-        record,
-        form: new FormGroup({
-          prefix: new FormControl(record.prefix, { nonNullable: true, validators: Validators.maxLength(32) }),
-          numeric_width: new FormControl(record.numeric_width, {
-            nonNullable: true,
-            validators: [Validators.required, Validators.min(1), Validators.max(18), Validators.pattern(/^\d+$/)],
-          }),
-        }),
-      })),
-    );
+  private resetNumbering(records: DocumentNumbering[]): void {
+    this.numbering.set(createNumberingEditors(records));
   }
 
   private resetEnterprise(record: EnterpriseSettings): void {
     const values = this.enterpriseForm.getRawValue();
-    for (const field of this.enterpriseFields) {
+    for (const field of ENTERPRISE_FIELDS) {
       values[field.key] = record[field.key] ?? '';
     }
     this.enterpriseForm.reset(values);
@@ -242,40 +291,22 @@ export class AdminSettings {
     }
   }
 
-  private setFormsDisabled(disabled: boolean): void {
-    const forms = [
-      this.enterpriseForm,
-      this.accountingForm,
-      this.negativeForm,
-      ...this.numbering().map(editor => editor.form),
-    ];
-    for (const form of forms) {
-      if (disabled) {
-        form.disable({ emitEvent: false });
-      } else {
-        form.enable({ emitEvent: false });
-      }
-    }
-  }
-
-  private save(update: SettingsUpdate, apply: (snapshot: SettingsSnapshot) => void): void {
-    const { pending, resolved } = this.state();
-    if (pending || !resolved) {
+  private save<T>(request: Observable<T>, form: AbstractControl, apply: (record: T) => void): void {
+    if (form.disabled) {
       return;
     }
 
-    this.setFormsDisabled(true);
-    this.store
-      .update(update)
+    form.disable({ emitEvent: false });
+    request
       .pipe(
         finalize(() => {
-          this.setFormsDisabled(false);
+          form.enable({ emitEvent: false });
           this.syncNegativeControl();
         }),
       )
-      .subscribe(snapshot => {
-        this.validationError.set('');
-        apply(snapshot);
+      .subscribe(record => {
+        this.store.dismissValidation();
+        apply(record);
       });
   }
 }

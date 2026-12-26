@@ -1,25 +1,33 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, ViewContainerRef } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { UIStateStatus } from '@warehouse/shared';
-import { combineUIStates, entityEditorState, PageLayout, UIStateContainerComponent } from '@warehouse/shared';
+import {
+  combineUIStates,
+  confirmUnsavedChanges,
+  entityEditorState,
+  PageLayout,
+  SingleSelect,
+  UIStateContainerComponent,
+} from '@warehouse/shared';
 import { distinctUntilChanged, finalize, map } from 'rxjs';
 
 import { MASTER_DATA_CONFIG } from '../../../../config';
 import { CategoriesApiService } from '../../../../data-access/services';
 import { CategoriesStore } from '../../../../data-access/stores';
 import type { Category } from '../../../../types';
-import { createDirectoryStatusActions } from '../../../../util';
-import { CategorySelect, DeleteCategoryDialog } from '../../components';
+import { DeleteCategoryDialog } from '../../components';
 
 @Component({
   selector: 'md-category-editor',
   providers: [CategoriesApiService, CategoriesStore],
   imports: [
+    SingleSelect,
     PageLayout,
     RouterLink,
     UIStateContainerComponent,
@@ -27,12 +35,14 @@ import { CategorySelect, DeleteCategoryDialog } from '../../components';
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
-    CategorySelect,
   ],
   templateUrl: './category-editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CategoryEditor {
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly viewContainerRef = inject(ViewContainerRef);
+  private readonly dialog = inject(MatDialog);
   private readonly store = inject(CategoriesStore);
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly route = inject(ActivatedRoute);
@@ -44,13 +54,6 @@ export class CategoryEditor {
   readonly id = computed(() => this.params().get('id') ?? '');
   readonly record = computed(() => this.store.entityById(this.id()));
   readonly canManage = computed(() => this.config.hasPermission('catalog.edit'));
-  readonly statusActions = createDirectoryStatusActions<Category>({
-    pending: (): boolean => !!this.state().pending,
-    canEdit: () => this.config.hasPermission('catalog.edit'),
-    archiveDialog: DeleteCategoryDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: record => this.store.upsert(record),
-  });
   readonly state = computed<UIStateStatus<string>>(() =>
     combineUIStates(
       this.store.entityState(),
@@ -58,7 +61,7 @@ export class CategoryEditor {
         editing: this.editing,
         exists: !!this.store.entityById(this.id()),
         operation: this.store.operationById(this.id()),
-        saving: this.store.saving() || this.statusActions.busy(),
+        saving: this.store.saving(),
       }),
     ),
   );
@@ -149,8 +152,48 @@ export class CategoryEditor {
           description: values.description,
         });
     request.pipe(finalize(() => this.applyFormLocks())).subscribe(() => {
+      this.form.markAsPristine();
       this.back();
     });
+  }
+
+  archive(record: Category): void {
+    if (this.state().pending || !this.canManage() || !record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteCategoryDialog, Category, Category>(DeleteCategoryDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.store.upsert(saved);
+        }
+      });
+  }
+
+  restore(record: Category): void {
+    if (this.state().pending || !this.canManage() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
+  }
+
+  canLeave(): boolean {
+    return confirmUnsavedChanges(
+      this.form.dirty,
+      this.store.saving() || this.dialog.openDialogs.some(dialog => dialog.disableClose),
+    );
   }
 
   back(): void {

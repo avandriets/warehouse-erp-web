@@ -32,7 +32,7 @@
         <button mat-stroked-button
                 type="button"
                 [disabled]="state().pending"
-                (click)="record.active ? statusActions.archive(record) : statusActions.restore(record)">{{ record.active ? 'Archive' : 'Restore' }}</button>
+                (click)="record.active ? archive(record) : restore(record)">{{ record.active ? 'Archive' : 'Restore' }}</button>
       }
     }
   </div>

@@ -1,0 +1,49 @@
+<ui-state-container [state]="state()"
+                    [resolved]="numberingContent"
+                    [actionError]="actionError()"
+                    [actionErrorActions]="numberingReload"
+                    (retry)="reloadRequested.emit()"
+                    (actionErrorDismissed)="errorDismissed.emit()" />
+<ng-template #numberingReload>
+  <p class="mt-2 mb-0">Reloading discards unsaved changes in this section.</p><button mat-stroked-button
+          type="button"
+          [disabled]="state().pending"
+          (click)="reloadRequested.emit()">Reload section</button>
+</ng-template>
+<ng-template #numberingContent>
+  <p class="mt-6 text-sm text-muted">Each document type has its own continuous numbering across all years. Numbers contain a prefix and a sequential number. Changes apply
+    to future documents. Save each document type separately.</p>
+  <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+    @for (editor of editors(); track editor.record.document_type) {
+      <form class="rounded-xl border border-outline p-5"
+            [formGroup]="editor.form"
+            (ngSubmit)="saveRequested.emit(editor)">
+        <h2 class="m-0 mb-5 text-lg font-semibold">{{ documentLabel(editor.record.document_type) }}</h2>
+        <fieldset class="m-0 grid grid-cols-1 gap-4 border-0 p-0 sm:grid-cols-2"
+                  [disabled]="state().pending">
+          <mat-form-field appearance="outline">
+            <mat-label>Prefix</mat-label>
+            <input matInput
+                   formControlName="prefix"
+                   maxlength="32" />
+            <mat-error>Use at most 32 characters.</mat-error>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Number of digits</mat-label>
+            <input matInput
+                   type="number"
+                   formControlName="numeric_width"
+                   min="1"
+                   max="18"
+                   step="1" />
+            <mat-error>Enter a whole number from 1 to 18.</mat-error>
+          </mat-form-field>
+        </fieldset>
+        <button mat-flat-button
+                type="submit"
+                class="mt-5"
+                [disabled]="state().pending || editor.form.invalid || !editor.form.dirty">{{ state().pending ? 'Saving…' : 'Save rule' }}</button>
+      </form>
+    }
+  </div>
+</ng-template>

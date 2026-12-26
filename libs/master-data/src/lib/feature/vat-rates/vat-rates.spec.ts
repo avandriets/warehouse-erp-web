@@ -35,7 +35,7 @@ describe('VAT rates routes and backend workflow', () => {
   const can = vi.fn(() => true);
   const guard = vi.fn(() => true);
   const closed = new Subject<boolean>();
-  const dialog = { open: vi.fn(() => ({ afterClosed: () => closed.asObservable() })) };
+  const dialog = { openDialogs: [], open: vi.fn(() => ({ afterClosed: () => closed.asObservable() })) };
 
   beforeEach(async () => {
     snackBar.open.mockClear();
@@ -311,7 +311,7 @@ describe('VAT rates routes and backend workflow', () => {
   it('opens delete in a dialog and cancellation makes no write or navigation', async () => {
     const page = await harness.navigateByUrl('/custom/vat-rates', VatRates);
     http.expectOne(req => req.url === base).flush({ items: [vatRate], total: 1 });
-    page.deleteRecord(vatRate);
+    page.archive(vatRate);
     expect(dialog.open).toHaveBeenCalledWith(
       DeleteVatRateDialog,
       expect.objectContaining({ data: vatRate, width: '480px' }),
@@ -328,7 +328,7 @@ describe('VAT rates routes and backend workflow', () => {
     harness.detectChanges();
     expect(page.canCreate()).toBe(false);
     expect(page.canEdit()).toBe(false);
-    page.deleteRecord(vatRate);
+    page.archive(vatRate);
     expect(dialog.open).not.toHaveBeenCalled();
     expect(harness.routeNativeElement?.querySelector('a[href$="create"]')).toBeNull();
   });

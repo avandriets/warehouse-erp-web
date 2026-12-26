@@ -1,0 +1,74 @@
+<ui-state-container [state]="state()"
+                    [resolved]="accountingContent"
+                    [actionError]="actionError()"
+                    [actionErrorActions]="accountingReload"
+                    (retry)="reloadRequested.emit()"
+                    (actionErrorDismissed)="errorDismissed.emit()" />
+<ng-template #accountingReload>
+  <p class="mt-2 mb-0">Reloading discards unsaved changes in this section.</p><button mat-stroked-button
+          type="button"
+          [disabled]="state().pending"
+          (click)="reloadRequested.emit()">Reload section</button>
+</ng-template>
+<ng-template #accountingContent>
+  <form class="mt-6 max-w-3xl"
+        [formGroup]="form()"
+        (ngSubmit)="saveRequested.emit()">
+    <fieldset class="m-0 flex flex-col gap-5 border-0 p-0"
+              [disabled]="state().pending">
+      <mat-checkbox formControlName="cost_accounting_enabled">Enable cost accounting</mat-checkbox>
+      <p class="m-0 text-sm text-muted">Cost accounting requires all negative-stock allowances to be disabled. Cost mode and valuation are structural settings; server
+        restrictions apply.</p>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <ui-state-container class="block md:col-span-2"
+                            [state]="currenciesState()"
+                            [resolved]="currencyContent"
+                            (retry)="retryCurrencies.emit()" />
+        <ng-template #currencyContent><ui-single-select label="Accounting currency"
+                            bindValue="id"
+                            bindLabel="name"
+                            class="block md:col-span-2"
+                            hint="Base currency for accounting and exchange rates."
+                            errorMessage="Choose a currency from the list."
+                            formControlName="currency_id"
+                            [showError]="form().controls.currency_id.invalid && form().controls.currency_id.touched"
+                            [items]="currencies()"
+                            [allowArchived]="true" /></ng-template>
+        <mat-form-field appearance="outline">
+          <mat-label>Valuation method</mat-label>
+          <mat-select formControlName="cost_valuation_method">
+            <mat-option value="MOVING_WEIGHTED_AVERAGE">Moving weighted average</mat-option>
+            <mat-option value="FIFO">FIFO</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Changes locked through</mat-label>
+          <input matInput
+                 type="date"
+                 formControlName="changes_locked_through" />
+          <mat-hint>Changes on or before this date are prohibited.</mat-hint>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Accounting time zone</mat-label>
+          <input matInput
+                 formControlName="accounting_timezone"
+                 placeholder="Europe/Madrid" />
+          <mat-hint>IANA time zone, for example UTC or Europe/Madrid.</mat-hint>
+          <mat-error>Enter an accounting time zone.</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Price entry mode</mat-label>
+          <mat-select formControlName="price_entry_mode">
+            <mat-option value="TAX_EXCLUSIVE">Excluding VAT</mat-option>
+            <mat-option value="TAX_INCLUSIVE">Including VAT</mat-option>
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <mat-checkbox formControlName="vat_enabled">Enable VAT</mat-checkbox>
+    </fieldset>
+    <button mat-flat-button
+            type="submit"
+            class="mt-6"
+            [disabled]="state().pending || form().invalid || !form().dirty">{{ state().pending ? 'Saving…' : 'Save accounting' }}</button>
+  </form>
+</ng-template>

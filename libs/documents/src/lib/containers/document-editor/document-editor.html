@@ -1,0 +1,96 @@
+<ui-page-layout class="mx-auto w-full max-w-6xl">
+  <nav pageBreadcrumb
+       aria-label="Breadcrumb"
+       class="flex flex-wrap items-center gap-2">
+    <a routerLink="/documents"
+       class="hover:underline">Documents</a>
+    <span aria-hidden="true">/</span>
+    <a class="hover:underline"
+       [routerLink]="['..']">{{ writeOff ? 'Stock write-offs' : 'Stock capitalization' }}</a>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">{{ record()?.header?.number || 'New document' }}</span>
+  </nav>
+  <div pageTitle
+       class="flex flex-wrap items-center gap-3">
+    <h1 class="m-0 text-xl font-semibold">{{ record()?.header?.number || 'New ' + title.toLowerCase() }}</h1>
+    <span class="rounded-full bg-secondary-container px-2.5 py-1 text-xs text-on-secondary-container">{{ record()?.header?.status === 'POSTED' ? 'Posted' : 'Draft' }}</span>
+    @if (!record()) {
+      <button mat-icon-button
+              type="button"
+              aria-label="About document number"
+              matTooltip="A document number will be assigned when you first save."><mat-icon>info_outline</mat-icon></button>
+    }
+  </div>
+  <div pageActions>
+    <button mat-icon-button
+            aria-label="Back to list"
+            matTooltip="Back to list"
+            type="button"
+            [disabled]="saving()"
+            (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+    @if (canSave()) {
+      <button mat-icon-button
+              class="bg-primary-container! text-on-primary-container!"
+              aria-label="Save draft"
+              matTooltip="Save draft"
+              type="submit"
+              form="document-form"
+              [disabled]="loading() || saving() || !referencesReady() || !!loadError()"><mat-icon>save</mat-icon></button>
+    }
+  </div>
+  <div pageBody
+       class="mt-6">
+    <ui-state-container [state]="state()"
+                        [resolved]="editor"
+                        [actionError]="error()"
+                        (actionErrorDismissed)="dismissActionError()"
+                        (retry)="load()" />
+    <ng-template #editor>
+      <ui-state-container [state]="referenceState()"
+                          (retry)="loadReferences()" />
+      @if (!canSave()) {
+        <p role="status"
+           class="mb-4 text-sm text-muted">This document is available for viewing only.</p> }
+      <form id="document-form"
+            class="flex flex-col gap-5"
+            [formGroup]="form"
+            (ngSubmit)="save()">
+        <erp-document-header-fields [form]="form"
+                                    [references]="references()"
+                                    [writeOff]="writeOff"
+                                    [record]="record()"
+                                    [busy]="saving()" />
+        <erp-document-lines-editor [form]="form"
+                                   [references]="references()"
+                                   [productOptions]="productOptions()"
+                                   [writeOff]="writeOff"
+                                   [canEdit]="canSave()"
+                                   [busy]="saving()"
+                                   [ready]="referencesReady()"
+                                   (searchProducts)="productQuery.set($event)"
+                                   (addLine)="addLine()"
+                                   (removeLine)="removeLine($event)"
+                                   (productSelected)="selectProduct($event)" />
+      </form>
+      @if (record(); as document) {
+        <details class="mt-5 text-xs text-muted">
+          <summary class="w-fit">Document details</summary>
+          <dl class="mt-3 grid gap-3 sm:grid-cols-3">
+            <div>
+              <dt>Author ID</dt>
+              <dd class="break-all">{{ document.header.author_id }}</dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd>{{ document.header.created_at | date:'medium' }}</dd>
+            </div>
+            <div>
+              <dt>Updated</dt>
+              <dd>{{ document.header.updated_at | date:'medium' }}</dd>
+            </div>
+          </dl>
+        </details>
+      }
+    </ng-template>
+  </div>
+</ui-page-layout>

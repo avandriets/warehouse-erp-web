@@ -9,11 +9,6 @@ export const PLACEHOLDER_PAGES: readonly PlaceholderPage[] = [
   },
 
   {
-    path: 'documents/initial-receipts',
-    title: 'Opening stock',
-    primaryMenuRoute: '/documents',
-  },
-  {
     path: 'documents/goods-receipts',
     title: 'Goods receipts',
     primaryMenuRoute: '/documents',
@@ -26,11 +21,6 @@ export const PLACEHOLDER_PAGES: readonly PlaceholderPage[] = [
   {
     path: 'documents/stock-transfers',
     title: 'Stock transfers',
-    primaryMenuRoute: '/documents',
-  },
-  {
-    path: 'documents/stock-adjustments',
-    title: 'Stock adjustments',
     primaryMenuRoute: '/documents',
   },
   {

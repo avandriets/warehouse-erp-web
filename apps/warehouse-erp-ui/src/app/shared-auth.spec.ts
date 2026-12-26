@@ -8,7 +8,7 @@ import type { CurrentUser } from '@warehouse/auth';
 import { AUTH_CONFIG, permissionGuard, WarehouseAuthService } from '@warehouse/auth';
 import { apiError } from '@warehouse/shared';
 import type { Observable } from 'rxjs';
-import { firstValueFrom, of } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, of } from 'rxjs';
 const user: CurrentUser = {
   first_name: null,
   last_name: null,
@@ -24,7 +24,7 @@ describe('shared authentication and permissions', () => {
   let sdk: {
     isLoading$: Observable<boolean>;
     isAuthenticated$: Observable<boolean>;
-    user$: Observable<null>;
+    user$: Observable<{ sub: string } | null>;
     error$: Observable<null>;
     loginWithRedirect: ReturnType<typeof vi.fn>;
     logout: ReturnType<typeof vi.fn>;
@@ -94,6 +94,63 @@ describe('shared authentication and permissions', () => {
     expect(await firstValueFrom(auth.ensureCurrentUser())).toEqual(user);
     http.expectNone('/api/identity/me');
   });
+  it('cancels identity requests on logout and rejects old cold requests', () => {
+    const auth = TestBed.inject(WarehouseAuthService);
+    const late = auth.ensureCurrentUser();
+    const received = vi.fn();
+    const subscription = auth.ensureCurrentUser().subscribe(received);
+    const request = http.expectOne('/api/identity/me');
+    auth.logout();
+    expect(request.cancelled).toBe(true);
+    expect(subscription.closed).toBe(true);
+    late.subscribe(received);
+    http.expectNone('/api/identity/me');
+    expect(received).not.toHaveBeenCalled();
+    expect(auth.currentUser).toBeNull();
+    expect(auth.can('users.manage')).toBe(false);
+    auth.ensureCurrentUser().subscribe();
+    http.expectOne('/api/identity/me').flush({ ...user, user_id: 'new-session' });
+    expect(auth.currentUser?.user_id).toBe('new-session');
+  });
+
+  it('does not start a cold request created in a previous session', () => {
+    const auth = TestBed.inject(WarehouseAuthService);
+    const old = auth.ensureCurrentUser();
+    auth.logout();
+    old.subscribe();
+    http.expectNone('/api/identity/me');
+    expect(auth.currentUser).toBeNull();
+  });
+
+  it('invalidates cached identity and pending reads on SDK session changes', () => {
+    const authenticated = new BehaviorSubject(true);
+    const sdkUser = new BehaviorSubject<{ sub: string } | null>({ sub: 'first' });
+    sdk.isAuthenticated$ = authenticated;
+    sdk.user$ = sdkUser;
+    const auth = TestBed.inject(WarehouseAuthService);
+    auth.ensureCurrentUser().subscribe();
+    const old = http.expectOne('/api/identity/me');
+    sdkUser.next({ sub: 'second' });
+    expect(old.cancelled).toBe(true);
+    auth.ensureCurrentUser().subscribe();
+    http.expectOne('/api/identity/me').flush(user);
+    authenticated.next(false);
+    expect(auth.currentUser).toBeNull();
+    expect(auth.can('users.manage')).toBe(false);
+  });
+
+  it('does not restore an old identity from a profile write after logout', () => {
+    const auth = TestBed.inject(WarehouseAuthService);
+    auth.currentUser = user;
+    const received = vi.fn();
+    auth.updateOwnProfile({ display_name: 'Updated' }).subscribe(received);
+    const request = http.expectOne('/api/identity/me');
+    auth.logout();
+    expect(request.cancelled).toBe(true);
+    expect(auth.currentUser).toBeNull();
+    expect(received).not.toHaveBeenCalled();
+  });
+
   it.each([
     { ...user, status: 'SUSPENDED' },
     { ...user, status: 'PENDING_APPROVAL' },

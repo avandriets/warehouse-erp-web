@@ -1,1 +1,1 @@
-export * from './directory-status-actions';
+export * from './directory-query';

@@ -14,13 +14,24 @@ Cost accounting makes the negative-stock control unavailable. Enabling cost acco
 all saved negative-stock overrides to be false; scoped overrides are reported but are outside
 this global-policy editor. The Accounting tab exposes an accounting-currency selector with parent-loaded dictionary options filtered locally, including the saved archived currency. It saves `currency_id` through the existing accounting PATCH. Default VAT references are preserved.
 
-`SettingsApiService` owns stateless HTTP transport. `SettingsAdapterService` implements the
-shared request adapter: it loads the complete `SettingsSnapshot`, computes changed fields and
-versions, saves a section, and returns a snapshot with that section replaced. Updates do not
-re-read or overwrite unrelated sections.
+`SettingsApiService` owns stateless HTTP transport. Component-scoped `SettingsStore` composes
+independent Enterprise and Accounting request stores (`withRequestData`) and Negative stock and
+Numbering entity stores (`withEntityData`). It computes changed fields and coordinates explicit
+accounting/negative-stock dependencies. There is no aggregate settings adapter or snapshot.
+Independent sections can save concurrently; a save disables only its own form. Failures retain
+that section's values and do not reset other forms. Each section uses UIStateContainerComponent
+for loading, Retry, saving and errors. Retry fetches only its resource; explicit reload actions
+warn before discarding unsaved section input.
 
-The component-scoped `SettingsStore` uses `withRequestData` for the snapshot, request state,
-write errors, and cancellation. It serializes writes and prevents reloads during a save. The
-page uses `UIStateContainerComponent` for loading, updating, retry, and error presentation;
-containers only coordinate forms and preserve unsaved edits in other sections.
-The backend remains responsible for policy validation, permissions, and structural restrictions.
+Currency options come from the existing public CurrenciesStore/CurrenciesApiService in master-data,
+scoped to this page and configured with MASTER_DATA_API_CONFIG. Its request state belongs to the
+currency field; lookup failures do not prevent Enterprise or other accounting fields from working.
+The `scope:master-data` boundary allows both admin and warehouse consumers to reuse the owning
+catalog/reference-data implementations without allowing admin imports of other warehouse features.
+Backend policy validation, permissions and structural locks remain authoritative.
+
+EnterpriseSettingsSection, AccountingSettingsSection, NegativeStockSettingsSection and
+NumberingSettingsSection own their presentation with typed form/state inputs and intent outputs.
+Form factories and metadata live in util/types; the route container composes sections and calls
+the existing store. Pending writes block route changes; leaving any dirty section requires a
+discard choice. Section state includes saving so a repeated click cannot re-enable a pending form.

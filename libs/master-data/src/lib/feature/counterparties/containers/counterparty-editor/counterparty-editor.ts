@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+  ViewContainerRef,
+} from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -9,7 +17,13 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { UIStateStatus } from '@warehouse/shared';
-import { ConfirmDialog, entityEditorState, PageLayout, UIStateContainerComponent } from '@warehouse/shared';
+import {
+  ConfirmDialog,
+  confirmUnsavedChanges,
+  entityEditorState,
+  PageLayout,
+  UIStateContainerComponent,
+} from '@warehouse/shared';
 import type { Observable } from 'rxjs';
 import { distinctUntilChanged, EMPTY, finalize, map, of, Subject, switchMap, take, takeUntil } from 'rxjs';
 
@@ -25,7 +39,6 @@ function requireRole(control: AbstractControl): ValidationErrors | null {
     : { roleRequired: true };
 }
 
-import { createDirectoryStatusActions } from '../../../../util';
 import { DeleteCounterpartyDialog } from '../../components';
 
 @Component({
@@ -49,6 +62,7 @@ export class CounterpartyEditor {
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly viewContainerRef = inject(ViewContainerRef);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   private readonly params = toSignal(this.route.paramMap, { initialValue: this.route.snapshot.paramMap });
@@ -59,19 +73,12 @@ export class CounterpartyEditor {
   readonly id = computed(() => this.params().get('id') ?? '');
   readonly record = computed(() => this.store.entityById(this.id()));
   readonly canManage = computed(() => this.config.hasPermission('catalog.edit'));
-  readonly statusActions = createDirectoryStatusActions<Counterparty>({
-    pending: (): boolean => !!this.state().pending,
-    canEdit: () => this.config.hasPermission('catalog.edit'),
-    archiveDialog: DeleteCounterpartyDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: record => this.store.upsert(record),
-  });
   readonly state = computed<UIStateStatus<string>>(() =>
     entityEditorState({
       editing: this.editing,
       exists: !!this.store.entityById(this.id()),
       operation: this.store.operationById(this.id()),
-      saving: this.saving() || this.store.saving() || this.statusActions.busy(),
+      saving: this.saving() || this.store.saving(),
     }),
   );
   readonly actionError = computed(() =>
@@ -153,7 +160,49 @@ export class CounterpartyEditor {
           this.applyFormLocks();
         }),
       )
-      .subscribe(() => this.back());
+      .subscribe(() => {
+        this.form.markAsPristine();
+        this.back();
+      });
+  }
+
+  archive(record: Counterparty): void {
+    if (this.state().pending || !this.canManage() || !record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteCounterpartyDialog, Counterparty, Counterparty>(DeleteCounterpartyDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.store.upsert(saved);
+        }
+      });
+  }
+
+  restore(record: Counterparty): void {
+    if (this.state().pending || !this.canManage() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
+  }
+
+  canLeave(): boolean {
+    return confirmUnsavedChanges(
+      this.form.dirty,
+      this.store.saving() || this.dialog.openDialogs.some(dialog => dialog.disableClose),
+    );
   }
 
   back(): void {

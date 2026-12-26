@@ -10,6 +10,8 @@ import { of } from 'rxjs';
 import { MASTER_DATA_CONFIG } from '../config';
 import { ADJUSTMENT_REASONS_ROUTES } from './adjustment-reasons/adjustment-reasons.routes';
 import { CATEGORIES_ROUTES } from './categories/categories.routes';
+import type { DeleteCategoryDialog } from './categories/components';
+import { CategoryEditor } from './categories/containers';
 import { COUNTERPARTIES_ROUTES } from './counterparties/counterparties.routes';
 import { CURRENCIES_ROUTES } from './currencies/currencies.routes';
 import { PRICE_TYPES_ROUTES } from './price-types/price-types.routes';
@@ -78,11 +80,12 @@ const record = {
 describe.each(cases)('$name status workflow', ({ routes, endpoint }) => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
-  const dialog = { open: vi.fn() };
+  const dialog = { openDialogs: [] as { disableClose?: boolean }[], open: vi.fn() };
   const snack = { open: vi.fn() };
   const can = vi.fn(() => true);
 
   beforeEach(async () => {
+    dialog.openDialogs.length = 0;
     dialog.open.mockReset().mockReturnValue({ afterClosed: () => of(undefined) });
     snack.open.mockClear();
     can.mockReset().mockReturnValue(true);
@@ -182,14 +185,77 @@ describe.each(cases)('$name status workflow', ({ routes, endpoint }) => {
     expect(harness.routeNativeElement!.querySelector('button[matTooltip="Restore"]')).toBeNull();
   });
 
+  it('uses Material dialog state without treating an open confirmation as a request', async () => {
+    await openEditor();
+    const page = harness.routeDebugElement!.componentInstance;
+    dialog.openDialogs.push({ disableClose: false });
+    page.archive({ ...record, active: true });
+    page.restore(record);
+    expect(dialog.open).not.toHaveBeenCalled();
+    http.expectNone(req => req.method !== 'GET');
+    expect(page.state().pending).toBe(false);
+    expect(page.canLeave()).toBe(true);
+    dialog.openDialogs[0].disableClose = true;
+    expect(page.canLeave()).toBe(false);
+    dialog.openDialogs.length = 0;
+  });
+
   it('blocks status changes when the user cannot manage the record', async () => {
     can.mockReturnValue(false);
     await openEditor();
     const page = harness.routeDebugElement!.componentInstance;
     expect(action('Restore')).toBeUndefined();
-    page.statusActions.restore(record);
-    page.statusActions.archive({ ...record, active: true });
+    page.restore(record);
+    page.archive({ ...record, active: true });
     expect(dialog.open).not.toHaveBeenCalled();
     http.expectNone(req => req.method !== 'GET');
+  });
+});
+
+describe('directory archive integration', () => {
+  it('keeps request state in the dialog store and preserves the editor draft after archive', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'directory', children: CATEGORIES_ROUTES }]),
+        {
+          provide: MASTER_DATA_CONFIG,
+          useValue: { apiUrl: '/api', hasPermission: () => true, permissionGuard: () => true },
+        },
+        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+      ],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const dialog = TestBed.inject(MatDialog);
+    const harness = await RouterTestingHarness.create();
+    const page = await harness.navigateByUrl('/directory/record/edit', CategoryEditor);
+    for (const request of http.match(req => req.method === 'GET' && req.params.has('limit'))) {
+      request.flush({ items: [], total: 0 });
+    }
+    http.expectOne('/api/catalog/categories/record').flush({ ...record, active: true });
+    harness.detectChanges();
+    page.form.controls.name.setValue('Unsaved draft');
+    page.archive(page.record()!);
+    page.archive(page.record()!);
+    expect(dialog.openDialogs).toHaveLength(1);
+    const ref = dialog.openDialogs[0];
+    const confirmation = ref.componentInstance as DeleteCategoryDialog;
+    confirmation.confirm();
+    expect(page.state().pending).toBe(false);
+    expect(confirmation.state().pending).toBe(true);
+    expect(page.canLeave()).toBe(false);
+    http
+      .expectOne('/api/catalog/categories/record')
+      .flush({ detail: 'Status conflict' }, { status: 409, statusText: 'Conflict' });
+    expect(ref.disableClose).toBe(false);
+    expect(dialog.openDialogs).toHaveLength(1);
+    expect(page.form.controls.name.value).toBe('Unsaved draft');
+    confirmation.confirm();
+    http.expectOne('/api/catalog/categories/record').flush({ ...record, active: false });
+    await vi.waitFor(() => expect(page.record()?.active).toBe(false));
+    expect(dialog.openDialogs).toHaveLength(0);
+    expect(page.form.controls.name.value).toBe('Unsaved draft');
+    http.verify();
   });
 });

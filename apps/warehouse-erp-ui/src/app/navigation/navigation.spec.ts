@@ -118,7 +118,7 @@ describe('navigation configuration contracts', () => {
       if ('libraryId' in item.target) {
         const target = item.target;
         const library = LIBRARY_MOUNTS.find(entry => entry.id === target.libraryId)!;
-        await harness.navigateByUrl(`/${library.path}/${target.path}`);
+        await harness.navigateByUrl(`/${[library.path, target.path].filter(Boolean).join('/')}`);
         for (const request of TestBed.inject(HttpTestingController).match(
           req => req.method === 'GET' && req.url.endsWith('/catalog/categories') && req.params.get('limit') === '100',
         )) {
@@ -161,6 +161,13 @@ describe('navigation configuration contracts', () => {
           );
         } else if (target.libraryId === 'master-data-library') {
           expect(root.querySelector('md-directory-table')).not.toBeNull();
+        } else if (target.libraryId === 'stock-receipts' || target.libraryId === 'stock-write-offs') {
+          const http = TestBed.inject(HttpTestingController);
+          http.expectOne(req => req.url === '/api/warehouses').flush({ items: [], total: 0 });
+          http.expectOne(req => req.url === `/api/documents/${target.libraryId}`).flush({ items: [], total: 0 });
+          await harness.fixture.whenStable();
+          expect(root.querySelector('erp-document-list')).not.toBeNull();
+          expect(root.querySelector('ui-page-layout h1')?.textContent).toContain(item.title);
         } else if (target.path === 'settings') {
           const http = TestBed.inject(HttpTestingController);
           http.expectOne('/api/settings/enterprise').flush({ version: 1 });

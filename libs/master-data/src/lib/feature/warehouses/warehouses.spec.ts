@@ -33,7 +33,7 @@ describe('warehouses workflow', () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
   const snackBar = { open: vi.fn() };
-  const dialog = { open: vi.fn() };
+  const dialog = { openDialogs: [], open: vi.fn() };
   const can = vi.fn<(permission: string) => boolean>(() => true);
   beforeEach(async () => {
     snackBar.open.mockClear();
@@ -73,7 +73,7 @@ describe('warehouses workflow', () => {
     expect(harness.routeNativeElement?.querySelector('[aria-label="Edit Main"]')).not.toBeNull();
     expect(harness.routeNativeElement?.querySelector('[aria-label="Edit Other"]')).toBeNull();
     expect(harness.routeNativeElement?.textContent).toContain('FIFO');
-    page.deleteRecord({ ...warehouse, can_manage: false });
+    page.archive({ ...warehouse, can_manage: false });
     expect(dialog.open).not.toHaveBeenCalled();
     await page.page({ pageIndex: 2, pageSize: 10, length: 21 });
     await harness.fixture.whenStable();

@@ -32,7 +32,7 @@
         <button mat-stroked-button
                 type="button"
                 [disabled]="state().pending"
-                (click)="record.active ? statusActions.archive(record) : statusActions.restore(record)">{{ record.active ? 'Archive' : 'Restore' }}</button>
+                (click)="record.active ? archive(record) : restore(record)">{{ record.active ? 'Archive' : 'Restore' }}</button>
       }
     }
   </div>
@@ -137,10 +137,17 @@
           <mat-checkbox formControlName="is_derived">Define a fixed conversion to a base unit</mat-checkbox>
         }
         @if (form.controls.is_derived.value) {
-          <md-unit-select formControlName="base_unit_id"
-                          [items]="units()"
-                          [dimension]="selectedDimension()"
-                          [allowArchived]="editing" />
+          <ui-single-select required
+                            label="Base unit"
+                            bindValue="id"
+                            bindLabel="name"
+                            class="w-full"
+                            errorMessage="Choose a unit from the list."
+                            formControlName="base_unit_id"
+                            [searchFields]="['code', 'name', 'symbol']"
+                            [showError]="form.controls.base_unit_id.invalid && form.controls.base_unit_id.touched"
+                            [items]="baseUnitOptions()"
+                            [allowArchived]="editing" />
           <mat-form-field appearance="outline">
             <mat-label>Conversion factor</mat-label>
             <input matInput

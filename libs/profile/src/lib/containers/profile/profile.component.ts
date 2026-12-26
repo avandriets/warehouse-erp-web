@@ -5,7 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import type { CurrentUser } from '@warehouse/auth';
-import { PageLayout, UIStateContainerComponent } from '@warehouse/shared';
+import { confirmUnsavedChanges, PageLayout, UIStateContainerComponent } from '@warehouse/shared';
 import { finalize } from 'rxjs';
 
 import { ProfileStore } from '../../data-access/stores';
@@ -44,6 +44,10 @@ export class ProfileComponent {
 
   constructor() {
     this.load();
+  }
+
+  canLeave(): boolean {
+    return confirmUnsavedChanges(this.form.dirty, this.store.saving());
   }
 
   load(): void {

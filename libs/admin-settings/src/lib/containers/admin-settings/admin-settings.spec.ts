@@ -85,13 +85,10 @@ describe('enterprise settings', () => {
     expect(snackBar.open).not.toHaveBeenCalled();
     expect(page.enterpriseForm.controls.display_name.value).toBe('New name');
     expect(page.enterpriseForm.enabled).toBe(true);
-    expect(page.actionError()).toContain('Record is referenced');
-    page.load();
+    expect(page.enterpriseError()).toContain('Record is referenced');
+    page.reloadEnterprise();
     http.expectOne('/api/settings/enterprise').flush({ ...enterprise, version: 4 });
-    http.expectOne('/api/settings/accounting').flush(accounting);
-    http.expectOne('/api/settings/document-numbering').flush([rule]);
-    http.expectOne(req => req.url === '/api/reference-data/currencies').flush({ items: [], total: 0 });
-    http.expectOne(negativePath).flush([]);
+    http.expectNone('/api/settings/accounting');
     page.enterpriseForm.patchValue({ display_name: 'Retry' });
     page.saveEnterprise();
     const retry = http.expectOne('/api/settings/enterprise');
@@ -140,7 +137,7 @@ describe('enterprise settings', () => {
     page.accountingForm.controls.cost_accounting_enabled.setValue(true);
     expect(page.accountingForm.controls.cost_accounting_enabled.value).toBe(false);
     expect(page.negativeForm.controls.allowed.enabled).toBe(true);
-    expect(page.actionError()).toContain('Before enabling cost accounting');
+    expect(page.accountingError()).toContain('Before enabling cost accounting');
     page.saveAccounting();
     http.expectNone('/api/settings/accounting');
   });
@@ -167,7 +164,7 @@ describe('enterprise settings', () => {
     page.accountingForm.controls.cost_accounting_enabled.setValue(true);
     page.saveAccounting();
     http.expectNone('/api/settings/accounting');
-    expect(page.actionError()).toContain('scoped overrides');
+    expect(page.accountingError()).toContain('scoped overrides');
   });
 
   it('saves and versions rules independently and validates numbering limits', () => {
@@ -180,6 +177,10 @@ describe('enterprise settings', () => {
     page.saveNumbering(editor);
     const request = http.expectOne('/api/settings/document-numbering/STOCK_RECEIPT');
     expect(request.request.body).toEqual({ prefix: 'OPR-', numeric_width: 8 });
+    page.saveNumbering(editor);
+    expect(editor.form.disabled).toBe(true);
+    expect(page.numberingState().pending).toBe(true);
+    http.expectNone('/api/settings/document-numbering/STOCK_RECEIPT');
     request.flush({ ...rule, prefix: 'OPR-', numeric_width: 8, version: 3 });
     expect(editor.record.version).toBe(3);
     expect(editor.form.pristine).toBe(true);
@@ -191,6 +192,7 @@ describe('enterprise settings', () => {
     page.accountingForm.markAsDirty();
     page.enterpriseForm.patchValue({ display_name: 'Updated' });
     page.saveEnterprise();
+    expect(page.accountingForm.enabled).toBe(true);
     http.expectOne('/api/settings/enterprise').flush({ ...enterprise, display_name: 'Updated', version: 4 });
     expect(page.accountingForm.controls.accounting_timezone.value).toBe('Europe/Madrid');
     expect(page.accountingForm.dirty).toBe(true);
@@ -215,52 +217,83 @@ describe('enterprise settings', () => {
     });
     request.flush({ detail: 'Invalid accounting timezone' }, { status: 422, statusText: 'Invalid' });
     expect(page.accountingForm.controls.accounting_timezone.value).toBe('Unknown/Zone');
-    expect(page.actionError()).toBe('Invalid accounting timezone');
+    expect(page.accountingError()).toBe('Invalid accounting timezone');
   });
 
-  it('renders loading, errors, retry, and resolved content through the shared state container', async () => {
+  it('retries only the failed section and preserves unrelated edits', async () => {
     const fixture = TestBed.createComponent(AdminSettings);
     fixture.detectChanges();
-    const container = fixture.nativeElement.querySelector('ui-state-container') as HTMLElement;
-    expect(container.getAttribute('aria-busy')).toBe('true');
+    const page = fixture.componentInstance;
     http
       .expectOne('/api/settings/enterprise')
       .flush({ detail: 'Unavailable' }, { status: 503, statusText: 'Unavailable' });
-    http.match(() => true);
+    http.expectOne('/api/settings/accounting').flush(accounting);
+    http.expectOne('/api/settings/document-numbering').flush([rule]);
+    http.expectOne(req => req.url === '/api/reference-data/currencies').flush({ items: [], total: 0 });
+    http.expectOne(negativePath).flush([]);
+    page.accountingForm.patchValue({ accounting_timezone: 'Europe/Madrid' });
+    page.accountingForm.markAsDirty();
     fixture.detectChanges();
+    const container = fixture.nativeElement.querySelector('ui-state-container') as HTMLElement;
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Unavailable');
     const retry = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
       button => button.textContent?.trim() === 'Retry',
     )!;
     retry.click();
     http.expectOne('/api/settings/enterprise').flush(enterprise);
-    http.expectOne('/api/settings/accounting').flush(accounting);
-    http.expectOne('/api/settings/document-numbering').flush([rule]);
-    http.expectOne(req => req.url === '/api/reference-data/currencies').flush({ items: [], total: 0 });
-    http.expectOne(negativePath).flush([]);
+    http.expectNone('/api/settings/accounting');
     await fixture.whenStable();
-    expect(container.getAttribute('aria-busy')).toBe('false');
     expect(container.textContent).toContain('Save enterprise');
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(page.accountingForm.controls.accounting_timezone.value).toBe('Europe/Madrid');
+    expect(page.accountingForm.dirty).toBe(true);
   });
 
-  it('shows a load failure and can retry without creating defaults', () => {
+  it('keeps enterprise settings usable when the currency lookup fails', () => {
     const page = TestBed.createComponent(AdminSettings).componentInstance;
-    http
-      .expectOne('/api/settings/enterprise')
-      .flush({ detail: 'Unavailable' }, { status: 503, statusText: 'Unavailable' });
-    http.match(() => true);
-    expect(page.state().resolved).toBe(false);
-    expect(page.state().pending).toBe(false);
-    expect(page.state().err).toContain('Unavailable');
-    page.load();
     http.expectOne('/api/settings/enterprise').flush(enterprise);
     http.expectOne('/api/settings/accounting').flush(accounting);
-    http.expectOne('/api/settings/document-numbering').flush([]);
-    http.expectOne(req => req.url === '/api/reference-data/currencies').flush({ items: [], total: 0 });
+    http.expectOne('/api/settings/document-numbering').flush([rule]);
+    http
+      .expectOne(req => req.url === '/api/reference-data/currencies')
+      .flush({}, { status: 503, statusText: 'Unavailable' });
     http.expectOne(negativePath).flush([]);
-    expect(page.state().resolved).toBe(true);
+    expect(page.enterpriseState().resolved).toBe(true);
+    expect(page.currenciesState().rejected).toBe(true);
+    page.enterpriseForm.patchValue({ display_name: 'Updated' });
+    page.saveEnterprise();
+    http.expectOne('/api/settings/enterprise').flush({ ...enterprise, display_name: 'Updated' });
+    page.loadCurrencies();
+    http.expectOne(req => req.url === '/api/reference-data/currencies').flush({ items: [], total: 0 });
+    http.expectNone('/api/settings/accounting');
+    expect(page.currenciesState().rejected).toBe(false);
   });
+  it('loads currency pages through the shared store without coupling settings reads', () => {
+    const page = TestBed.createComponent(AdminSettings).componentInstance;
+    http.expectOne('/api/settings/enterprise').flush(enterprise);
+    http.expectOne('/api/settings/accounting').flush(accounting);
+    http.expectOne('/api/settings/document-numbering').flush([rule]);
+    http.expectOne(negativePath).flush([]);
+    const first = http.expectOne(
+      req => req.url === '/api/reference-data/currencies' && req.params.get('offset') === '0',
+    );
+    first.flush({
+      items: Array.from({ length: 100 }, (_, index) => ({
+        id: `currency-${index}`,
+        code: `C${index}`,
+        name: `Currency ${index}`,
+        active: true,
+      })),
+      total: 101,
+    });
+    const next = http.expectOne(
+      req => req.url === '/api/reference-data/currencies' && req.params.get('offset') === '100',
+    );
+    next.flush({ items: [{ id: 'last', code: 'LAST', name: 'Last', active: false }], total: 101 });
+    expect(page.currencies()).toHaveLength(101);
+    expect(page.currencies()[100].active).toBe(false);
+    expect(page.enterpriseState().resolved).toBe(true);
+  });
+
   it('shows a snackbar only after a successful write', () => {
     const page = open();
     page.saveEnterprise();

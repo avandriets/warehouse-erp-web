@@ -1,0 +1,89 @@
+<div [formGroup]="form()">
+  <div class="grid max-w-2xl gap-4 sm:grid-cols-[280px_minmax(0,1fr)]">
+    <mat-form-field appearance="outline"
+                    floatLabel="always"
+                    subscriptSizing="dynamic">
+      <mat-label>Document date</mat-label>
+      <input matInput
+             type="datetime-local"
+             step="1"
+             formControlName="document_date"
+             matTooltip="Document date and time in your local time zone." />
+      @if (form().controls.document_date.value && !form().controls.document_date.disabled) {
+        <button mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Clear document date"
+                matTooltip="Clear document date"
+                (click)="$event.stopPropagation(); clearControl(form().controls.document_date)"><mat-icon>close</mat-icon></button>
+      }
+      <mat-error>Enter a valid date and time.</mat-error>
+    </mat-form-field>
+    <mat-form-field appearance="outline"
+                    floatLabel="always"
+                    subscriptSizing="dynamic">
+      <mat-label>Warehouse</mat-label>
+      <mat-select formControlName="warehouse_id">
+        @if (form().controls.warehouse_id.value && !hasReference('warehouses', form().controls.warehouse_id.value)) { <mat-option
+                      [value]="form().controls.warehouse_id.value">{{ form().controls.warehouse_id.value }}</mat-option> }
+        @for (warehouse of references().warehouses; track warehouse.id) {
+          <mat-option [value]="warehouse.id"
+                      [disabled]="!warehouse.active || warehouse.address_storage_enabled">{{ warehouse.name }}{{ !warehouse.active ? ' (archived)' : warehouse.address_storage_enabled ? ' (address storage unavailable)' : '' }}</mat-option>
+        }
+      </mat-select>
+      @if (form().controls.warehouse_id.value && !form().controls.warehouse_id.disabled) {
+        <button mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Clear warehouse"
+                matTooltip="Clear warehouse"
+                (click)="$event.stopPropagation(); clearControl(form().controls.warehouse_id)"><mat-icon>close</mat-icon></button>
+      }
+      <mat-error>Select a warehouse.</mat-error>
+    </mat-form-field>
+    @if (writeOff()) {
+      <mat-form-field appearance="outline"
+                      floatLabel="always"
+                      subscriptSizing="dynamic"
+                      class="sm:col-start-2">
+        <mat-label>Write-off reason</mat-label>
+        <mat-select formControlName="reason_id">
+          @if (form().controls.reason_id.value && !hasReference('reasons', form().controls.reason_id.value)) { <mat-option
+                        [value]="form().controls.reason_id.value">{{ form().controls.reason_id.value }}</mat-option> }
+          @for (reason of references().reasons; track reason.id) { <mat-option [value]="reason.id"
+                        [disabled]="!reason.active">{{ reason.name }}{{ reason.active ? '' : ' (archived)' }}</mat-option> }
+        </mat-select>
+        @if (form().controls.reason_id.value && !form().controls.reason_id.disabled) {
+          <button mat-icon-button
+                  matSuffix
+                  type="button"
+                  aria-label="Clear write-off reason"
+                  matTooltip="Clear write-off reason"
+                  (click)="$event.stopPropagation(); clearControl(form().controls.reason_id)"><mat-icon>close</mat-icon></button>
+        }
+        <mat-error>Select a reason.</mat-error>
+      </mat-form-field>
+    }
+  </div>
+  <details class="max-w-2xl"
+           [open]="!!record()?.header?.comment">
+    <summary class="w-fit text-sm text-muted">Comment</summary>
+    <mat-form-field appearance="outline"
+                    subscriptSizing="dynamic"
+                    class="mt-3 w-full">
+      <textarea matInput
+                aria-label="Comment"
+                formControlName="comment"
+                rows="2"
+                placeholder="Opening balances or inventory-count correction"></textarea>
+      @if (form().controls.comment.value && !form().controls.comment.disabled) {
+        <button mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Clear comment"
+                matTooltip="Clear comment"
+                (click)="$event.stopPropagation(); clearControl(form().controls.comment)"><mat-icon>close</mat-icon></button>
+      }
+    </mat-form-field>
+  </details>
+</div>

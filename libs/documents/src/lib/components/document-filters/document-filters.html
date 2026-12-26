@@ -1,0 +1,118 @@
+    <form class="mb-4 flex flex-col gap-4"
+          [formGroup]="form()"
+          (ngSubmit)="changed.emit()">
+      <div class="flex flex-wrap items-center gap-3">
+        <ui-query-param-search class="w-full sm:w-72"
+                               label="Search document number"
+                               placeholder="Search document number"
+                               clearLabel="Clear document number"
+                               [maxLength]="255"
+                               [resetParams]="{ offset: null }" />
+        <mat-form-field appearance="outline"
+                        subscriptSizing="dynamic"
+                        class="w-44">
+          <mat-select aria-label="Status"
+                      formControlName="status"
+                      (selectionChange)="changed.emit()">
+            <mat-option value="">All statuses</mat-option>
+            <mat-option value="DRAFT">Draft</mat-option>
+            <mat-option value="POSTED">Posted</mat-option>
+          </mat-select>
+          @if (form().controls.status.value) {
+            <button mat-icon-button
+                    matSuffix
+                    type="button"
+                    aria-label="Clear status filter"
+                    matTooltip="Clear status filter"
+                    [disabled]="busy()"
+                    (click)="$event.stopPropagation(); clearControl(form().controls.status); changed.emit()"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+        <button mat-icon-button
+                type="button"
+                aria-label="Additional filters"
+                matTooltip="Warehouse and date range"
+                aria-controls="document-advanced-filters"
+                [attr.aria-expanded]="expanded()"
+                [class.bg-secondary-container!]="expanded() || hasAdvancedFilters()"
+                (click)="expanded.set(!expanded())"><mat-icon>tune</mat-icon></button>
+        @if (hasFilters()) {
+          <button mat-icon-button
+                  type="button"
+                  aria-label="Reset filters"
+                  matTooltip="Reset filters"
+                  [disabled]="busy()"
+                  (click)="resetRequested.emit()"><mat-icon>restart_alt</mat-icon></button>
+        }
+        @if (!busy() && !failed() && total() > 0) {
+          <span class="ml-auto text-xs text-muted"
+                aria-live="polite">{{ total() }} {{ total() === 1 ? 'document' : 'documents' }}</span>
+        }
+      </div>
+      <div id="document-advanced-filters"
+           class="flex flex-wrap items-start gap-3"
+           [hidden]="!expanded()">
+        <mat-form-field appearance="outline"
+                        floatLabel="always"
+                        subscriptSizing="dynamic"
+                        class="w-full sm:w-60">
+          <mat-label>Warehouse</mat-label>
+          <mat-select formControlName="warehouse_id"
+                      (selectionChange)="changed.emit()">
+            <mat-option value="">All warehouses</mat-option>
+            @for (warehouse of warehouses(); track warehouse.id) { <mat-option [value]="warehouse.id">{{ warehouse.name }}</mat-option> }
+          </mat-select>
+          @if (form().controls.warehouse_id.value) {
+            <button mat-icon-button
+                    matSuffix
+                    type="button"
+                    aria-label="Clear warehouse filter"
+                    matTooltip="Clear warehouse filter"
+                    [disabled]="busy()"
+                    (click)="$event.stopPropagation(); clearControl(form().controls.warehouse_id); changed.emit()"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+        <mat-form-field appearance="outline"
+                        floatLabel="always"
+                        subscriptSizing="dynamic"
+                        class="w-52">
+          <mat-label>From date</mat-label>
+          <input matInput
+                 type="date"
+                 formControlName="date_from"
+                 (change)="changed.emit()" />
+          @if (form().controls.date_from.value) {
+            <button mat-icon-button
+                    matSuffix
+                    type="button"
+                    aria-label="Clear start date"
+                    matTooltip="Clear start date"
+                    [disabled]="busy()"
+                    (click)="clearControl(form().controls.date_from); changed.emit()"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+        <mat-form-field appearance="outline"
+                        floatLabel="always"
+                        subscriptSizing="dynamic"
+                        class="w-52">
+          <mat-label>Through date</mat-label>
+          <input matInput
+                 type="date"
+                 formControlName="date_to"
+                 (change)="changed.emit()" />
+          @if (form().controls.date_to.value) {
+            <button mat-icon-button
+                    matSuffix
+                    type="button"
+                    aria-label="Clear end date"
+                    matTooltip="Clear end date"
+                    [disabled]="busy()"
+                    (click)="clearControl(form().controls.date_to); changed.emit()"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+      </div>
+      @if (form().hasError('dateRange') && form().touched) {
+        <p class="m-0 text-sm text-error"
+           role="alert">The start date must not be after the end date.</p>
+      }
+    </form>

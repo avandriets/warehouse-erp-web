@@ -53,7 +53,7 @@ describe('Currencies workflow', () => {
   const can = vi.fn(() => true);
   const guard = vi.fn(() => true);
   const closed = new Subject<boolean>();
-  const dialog = { open: vi.fn(() => ({ afterClosed: () => closed.asObservable().pipe(take(1)) })) };
+  const dialog = { openDialogs: [], open: vi.fn(() => ({ afterClosed: () => closed.asObservable().pipe(take(1)) })) };
   beforeEach(async () => {
     can.mockReset().mockReturnValue(true);
     snackBar.open.mockClear();
@@ -92,7 +92,7 @@ describe('Currencies workflow', () => {
     expect(harness.routeNativeElement?.textContent).toContain('Rate per 1 EUR');
     expect(harness.routeNativeElement?.textContent).toContain('Frankfurter');
     expect(harness.routeNativeElement?.textContent).toContain('AAA');
-    page.deleteRecord(eur);
+    page.archive(eur);
     expect(dialog.open).not.toHaveBeenCalled();
     expect(guard).toHaveBeenCalledWith(
       expect.objectContaining({ data: { permission: 'settings.read' } }),
@@ -153,7 +153,7 @@ describe('Currencies workflow', () => {
     const page = await harness.navigateByUrl('/custom/currencies', Currencies);
     flushList({ base_currency: null, settings_version: 1, batch: null });
     page.downloadRates();
-    page.deleteRecord(usd);
+    page.archive(usd);
     http.expectNone(req => req.method !== 'GET');
     expect(dialog.open).not.toHaveBeenCalled();
     harness.detectChanges();
@@ -217,14 +217,14 @@ describe('Currencies workflow', () => {
   it('archives through a dialog and refreshes the list only after successful confirmation', async () => {
     const page = await harness.navigateByUrl('/custom/currencies', Currencies);
     flushList();
-    page.deleteRecord(usd);
+    page.archive(usd);
     expect(dialog.open).toHaveBeenCalledWith(
       DeleteCurrencyDialog,
       expect.objectContaining({ data: usd, width: '480px' }),
     );
     closed.next(false);
     http.expectNone(req => req.method === 'PATCH');
-    page.deleteRecord(usd);
+    page.archive(usd);
     closed.next(true);
     http.expectOne(req => req.url === base).flush({ items: [eur], total: 1 });
   });
@@ -243,7 +243,7 @@ describe('Currency archive dialog', () => {
         { provide: MASTER_DATA_CONFIG, useValue: { apiUrl: '/api' } },
         { provide: MAT_DIALOG_DATA, useValue: eur },
         { provide: MatDialogRef, useValue: ref },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { openDialogs: [], open: vi.fn() } },
       ],
     });
     http = TestBed.inject(HttpTestingController);

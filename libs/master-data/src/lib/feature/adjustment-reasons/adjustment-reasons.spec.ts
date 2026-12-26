@@ -34,7 +34,7 @@ describe('Adjustment reasons routes and backend workflow', () => {
   const can = vi.fn(() => true);
   const guard = vi.fn(() => true);
   const closed = new Subject<boolean>();
-  const dialog = { open: vi.fn(() => ({ afterClosed: () => closed.asObservable() })) };
+  const dialog = { openDialogs: [], open: vi.fn(() => ({ afterClosed: () => closed.asObservable() })) };
 
   beforeEach(async () => {
     snackBar.open.mockClear();
@@ -255,7 +255,7 @@ describe('Adjustment reasons routes and backend workflow', () => {
   it('opens delete in a dialog and cancellation makes no write or navigation', async () => {
     const page = await harness.navigateByUrl('/custom/reasons', AdjustmentReasons);
     http.expectOne(req => req.url === base).flush({ items: [reason], total: 1 });
-    page.deleteRecord(reason);
+    page.archive(reason);
     expect(dialog.open).toHaveBeenCalledWith(
       DeleteReasonDialog,
       expect.objectContaining({ data: reason, width: '480px' }),
@@ -272,7 +272,7 @@ describe('Adjustment reasons routes and backend workflow', () => {
     harness.detectChanges();
     expect(page.canCreate()).toBe(false);
     expect(page.canEdit()).toBe(false);
-    page.deleteRecord(reason);
+    page.archive(reason);
     expect(dialog.open).not.toHaveBeenCalled();
     expect(harness.routeNativeElement?.querySelector('a[href$="create"]')).toBeNull();
   });

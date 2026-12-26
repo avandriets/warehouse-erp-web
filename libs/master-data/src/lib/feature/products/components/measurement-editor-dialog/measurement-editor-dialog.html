@@ -10,15 +10,18 @@
           class="flex flex-col gap-3 pt-2"
           [formGroup]="form"
           (ngSubmit)="save()">
-      <md-unit-select label="Measurement unit"
-                      formControlName="unit_id"
-                      [items]="data.units"
-                      [hint]="data.record ? 'The measurement unit cannot be changed.' : 'Alternative unit used to express this product quantity.'"
-                      [excludedId]="data.product.storage_unit_id"
-                      [physicalOnly]="true"
-                      [dimension]="null"
-                      [rootOnly]="false"
-                      [allowArchived]="!!data.record" />
+      <ui-single-select required
+                        label="Measurement unit"
+                        bindValue="id"
+                        bindLabel="name"
+                        class="w-full"
+                        errorMessage="Choose a unit from the list."
+                        formControlName="unit_id"
+                        [searchFields]="['code', 'name', 'symbol']"
+                        [hint]="data.record ? 'The measurement unit cannot be changed.' : 'Alternative unit used to express this product quantity.'"
+                        [showError]="form.controls.unit_id.invalid && form.controls.unit_id.touched"
+                        [items]="measurementUnits"
+                        [allowArchived]="!!data.record" />
       <mat-form-field appearance="outline">
         <mat-label>Storage quantity</mat-label>
         <input matInput

@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, ViewContainerRef } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import type { PageEvent } from '@angular/material/paginator';
@@ -20,7 +21,7 @@ import { UnitsApiService } from '../../../../data-access/services';
 import { UnitsStore } from '../../../../data-access/stores';
 import type { Unit, UnitDimension, UnitsQuery } from '../../../../types';
 import { UNIT_DIMENSION_LABELS, UNIT_DIMENSIONS, unitFactor } from '../../../../types';
-import { createDirectoryStatusActions } from '../../../../util';
+import { directoryPageParams, directoryQuery, sameDirectoryQuery } from '../../../../util';
 import { DeleteUnitDialog } from '../../components';
 
 @Component({
@@ -45,6 +46,8 @@ import { DeleteUnitDialog } from '../../components';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Units {
+  private readonly viewContainerRef = inject(ViewContainerRef);
+  private readonly dialog = inject(MatDialog);
   private readonly store = inject(UnitsStore);
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly destroyRef = inject(DestroyRef);
@@ -54,37 +57,18 @@ export class Units {
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly requestParams = computed<UnitsQuery>(() => {
     const params = this.params();
-    const limit = Number(params.get('limit') ?? 25);
-    const offset = Number(params.get('offset') ?? 0);
-    const active = params.get('active');
     const dimension = params.get('dimension') as UnitDimension;
 
     return {
-      q: params.get('q')?.trim() || undefined,
+      ...directoryQuery(params),
       dimension: UNIT_DIMENSIONS.includes(dimension) ? dimension : undefined,
-      active: active === 'all' ? undefined : active !== 'false',
-      limit: [10, 25, 50, 100].includes(limit) ? limit : 25,
-      offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0,
     };
   });
 
-  readonly statusActions = createDirectoryStatusActions<Unit>({
-    pending: () => !!this.store.entityState().pending || this.store.saving(),
-    canEdit: () => this.canEdit(),
-    archiveDialog: DeleteUnitDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: () => {
-      if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
-        void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
-      } else {
-        this.loadQuery(this.requestParams()).subscribe();
-      }
-    },
-  });
   readonly actionError = this.store.actionError;
   readonly state = computed(() => ({
     ...this.store.entityState(),
-    pending: this.store.entityState().pending || this.store.saving() || this.statusActions.busy(),
+    pending: this.store.entityState().pending || this.store.saving(),
   }));
   readonly records = this.store.entities;
   readonly labels = UNIT_DIMENSION_LABELS;
@@ -124,14 +108,7 @@ export class Units {
     });
     toObservable(this.requestParams)
       .pipe(
-        distinctUntilChanged(
-          (a, b) =>
-            a.q === b.q &&
-            a.active === b.active &&
-            a.limit === b.limit &&
-            a.offset === b.offset &&
-            a.dimension === b.dimension,
-        ),
+        distinctUntilChanged(sameDirectoryQuery),
         switchMap(query => {
           this.store.reset();
 
@@ -153,24 +130,53 @@ export class Units {
   page(event: PageEvent): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
-        limit: event.pageSize === 25 ? null : event.pageSize,
-        offset: event.pageIndex * event.pageSize || null,
-      },
+      queryParams: directoryPageParams(event),
       queryParamsHandling: 'merge',
     });
   }
 
-  deleteRecord(record: Unit): void {
-    this.statusActions.archive(record);
+  archive(record: Unit): void {
+    if (this.state().pending || !this.canEdit() || !record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteUnitDialog, Unit, Unit>(DeleteUnitDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.refreshAfterStatusChange();
+        }
+      });
   }
 
-  restoreRecord(record: Unit): void {
-    this.statusActions.restore(record);
+  restore(record: Unit): void {
+    if (this.state().pending || !this.canEdit() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshAfterStatusChange());
   }
 
   dismissActionError(): void {
     this.store.dismissActionError();
+  }
+
+  private refreshAfterStatusChange(): void {
+    if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
+      void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
+    } else {
+      this.loadQuery(this.requestParams()).subscribe();
+    }
   }
 
   private loadQuery(query: UnitsQuery): Observable<unknown> {

@@ -9,5 +9,13 @@
          [attr.aria-label]="label()"
          [placeholder]="placeholder()"
          [maxlength]="maxLength()"
-         [formControl]="control" />
+         [formControl]="control"
+         (keydown.enter)="$event.preventDefault(); submit()" />
+  @if (control.value) {
+    <button mat-icon-button
+            matSuffix
+            type="button"
+            [attr.aria-label]="clearLabel()"
+            (click)="clear()"><mat-icon>close</mat-icon></button>
+  }
 </mat-form-field>

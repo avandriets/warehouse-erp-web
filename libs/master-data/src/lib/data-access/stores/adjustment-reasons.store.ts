@@ -42,6 +42,7 @@ export const AdjustmentReasonsStore = signalStore(
           api.update(String(id), { ...payload, ...(payload.name === undefined ? {} : { name: payload.name.trim() }) }),
       };
     },
+    load: { pageParams: (query, offset, limit) => ({ ...query, offset, limit }) },
     events,
 
     errorMessage: apiError,

@@ -42,13 +42,13 @@
 - Use the APX UI layout composition as the application-layout reference, adapted to current standalone Angular: keep the root component as a minimal `router-outlet`; place the route chrome in an `AppLayout` under `layouts`; keep `AppHeader` and `AppNavigation` as focused presentation components; and render application pages and feature routes through the layout's nested outlet. The layout may render public content without authenticated navigation. Do not copy APX UI's deprecated NgModules, `fxLayout`, constructor injection, or legacy state patterns.
 - Treat navigation entries as configuration. Each section routes to a feature library instead of invoking domain behavior from the application layout.
 - Lazy-load feature sections from libraries with standalone route arrays through `loadChildren`, or a standalone entry component through `loadComponent`. Keep only the application layout and the essential landing route eager; do not introduce NgModules solely for lazy loading.
-- Keep shared code reusable across applications. Separate shared presentation components, cross-application data access, and cross-application types into focused libraries such as shared UI, shared data-access, and shared types/util projects. Access-management behavior belongs to `scope:access-management`; other domain behavior belongs to `scope:admin` or `scope:warehouse`, not `scope:shared`.
+- Keep shared code reusable across applications. Separate shared presentation components, cross-application data access, and cross-application types into focused libraries such as shared UI, shared data-access, and shared types/util projects. Access-management behavior belongs to `scope:access-management`; other domain behavior belongs to `scope:admin`, `scope:warehouse`, or the cross-application `scope:master-data`, not `scope:shared`.
 - Keep cross-library wire types and their shared display metadata in `@warehouse/shared`. Define each value set once (for example, `UserStatus` and `USER_STATUS_LABELS`) and reuse it from auth and feature packages instead of duplicating unions or label maps.
 - Keep `@warehouse/shared` buildable because publishable libraries depend on its public API. Declare it as a package dependency or peer dependency instead of bypassing Nx buildable-library boundaries.
 - Extract cohesive features as they grow; do not create empty layers or a library for every component.
-- New libraries need one scope tag (`scope:admin`, `scope:access-management`, `scope:warehouse`, or `scope:shared`) and one type tag (`type:feature`, `type:ui`, `type:data-access`, or `type:util`).
+- New libraries need one scope tag (`scope:admin`, `scope:access-management`, `scope:warehouse`, `scope:master-data`, or `scope:shared`) and one type tag (`type:feature`, `type:ui`, `type:data-access`, or `type:util`).
 - The ERP runner uses `scope:shell` to compose warehouse, access-management, and shared libraries. Domain library boundaries remain unchanged.
-- Scope rules: admin can use access-management and shared libraries; access-management can use its own scope and shared libraries; warehouse can use warehouse and shared libraries; shared code can use only shared libraries.
+- Scope rules: admin can use admin, access-management, master-data and shared libraries; access-management can use its own scope and shared libraries; warehouse can use warehouse, master-data and shared libraries; master-data can use master-data and shared libraries; shared code can use only shared libraries. Master-data owns catalog/reference-data workflows and reusable data access used by both applications. Do not broaden admin access to other warehouse features.
 - Type rules: apps/features can use feature, UI, data-access, and utility libraries; UI can use UI/util; data-access can use data-access/util; util can use only util.
 - Libraries must never import applications. Do not introduce cross-application imports or circular dependencies.
 - Use public library exports through `@warehouse/auth`, `@warehouse/shared`, and `@warehouse/access-management`; keep internal file imports within their own entry point.
@@ -59,6 +59,55 @@
 - Keep shared utilities small and free of domain-specific workflows. Keep HTTP requests and state out of reusable presentation components.
 - Use one application-level `ErrorPage` for authentication-required, forbidden, not-found, and service-unavailable states. Pass the status through route data for static routes or query parameters for guard redirects. Preserve the originally requested browser URL for errors by rendering the wildcard page in place or returning a `RedirectCommand` with `skipLocationChange`; do not silently redirect unknown URLs to the welcome page.
 - Enforce dependencies with `@nx/enforce-module-boundaries`; do not add exemptions to hide architectural violations.
+
+## Feature state and component decomposition
+
+- Before implementing a feature, inspect the closest existing catalog/directory workflow,
+  including its store, API service, container, presentation components and tests. Follow the
+  established implementation rather than introducing a parallel state-management approach.
+- Keep HTTP transport in stateless API services and asynchronous feature state in
+  `data-access/stores`. Reuse the shared NgRx Signal Store features (`withEntityData` for
+  entity collections, `withRequestData` for aggregate/read-model requests), including their
+  cancellation, loading, save progress, errors and events. Containers call stores, never API
+  services directly. Do not recreate request state with component-local loading/error/data
+  signals or manual subscriptions to HTTP services.
+- Containers own route integration, permission checks and use-case orchestration. Extract
+  cohesive presentation components (for example filters, list table, header fields and editable
+  lines) with typed inputs and outputs. Keep form controls and interaction state local where
+  appropriate; do not force temporary form edits into the backend data store.
+- Use the shared `UIStateContainerComponent` with store-provided state. It renders states but
+  does not replace a store. Reuse its defaults; custom state templates require a specific UX
+  need. Never duplicate loading/error panels merely to restyle them.
+- Test store behavior and real UI interactions after extraction, particularly cancellation,
+  failed saves retaining edits, stable identifiers and route changes. Do not add abstraction
+  layers or one-field components solely to satisfy a structural checklist.
+
+## Document features
+
+- Before changing or adding documents, read `libs/documents/AGENTS.md` and the sibling backend
+  specification `docs/specs/warehouse.md` sections 4.4–4.7. Use the document package's existing
+  Signal Store feature, stores and presentation components as the implementation reference.
+- Document editors must compose the reusable `withDocumentData(config)` NgRx Signal Store
+  feature, analogous to `withRequestData`. It owns the loaded aggregate, editable draft, local row
+  operations and save lifecycle. Configure typed load/save adapter callbacks and conversions in
+  the store; do not replace this feature with an HTTP wrapper or recreate its state in components.
+- Keep document HTTP transport in the stateless `DocumentsApiService`. Containers call stores;
+  they never inject HttpClient or call API services directly. For reference/catalog data, reuse
+  the owning domain's public stores (for example ProductsStore, UnitsStore, WarehousesStore,
+  AdjustmentReasonsStore from `@warehouse/master-data`). Read `entities()` / `entityState()`
+  and use existing `loadAll()` only for small dictionaries. Product selection uses the bounded
+  `ProductsStore.searchProducts()` API with `retainProducts()` to resolve saved UUIDs; never
+  load the whole catalog for document rows. Do not create document-specific reference HTTP
+  services, aggregate reference stores or forkJoin loaders for endpoints already owned by them.
+  Compose dependency states with `combineUIStates`; retry only failed/unloaded dependencies.
+  Keep instances scoped to the screen so directory pagination does not overwrite editor options.
+- Adding a document type means supplying its typed schema, capabilities and particular rules
+  while reusing `withDocumentData` and existing list/catalog stores. Do not assume that every future document
+  has one warehouse or that every line type has price; preserve actual backend contracts.
+- Saving replaces a complete header/lines aggregate. Preserve document and line UUIDs across
+  edits and retries. Never implement independent line writes, client-supplied author/number/audit
+  fields, or status changes inside Save. Posting/unposting are distinct backend operations and
+  can extend the common feature only when supported by real API contracts.
 
 ## Domain package blueprint
 
@@ -205,6 +254,16 @@ When adding another publishable domain package, start with only the layers it ne
 - Use Tailwind responsive variants for visual changes. Use CDK `BreakpointObserver` only when a breakpoint changes component behavior or application logic.
 - Import only the standalone Material components or modules required by a feature. Do not create a catch-all Material module.
 - Preserve semantic HTML, keyboard navigation, focus management, labels, and accessible names. Prefer Material test harnesses for component interaction tests.
+- Reuse the shared `SingleSelect` for searchable reference fields, as in the APX/Acquia UI pattern:
+  `ControlValueAccessor` and `NG_VALUE_ACCESSOR`/`NG_VALIDATORS`, with `items`, `bindValue`,
+  and `bindLabel`. The form stores a UUID; the component owns its Material field and search.
+  Use `OnPush` and explicit `markForCheck()` for CVA writes and disabled-state changes,
+  following APX. Supply `required` and `[showError]` explicitly from the parent form;
+  do not switch to `Default` or subscribe to parent-control events to synchronize errors.
+  Do not add reference-specific wrapper components or inheritance, `MatFormFieldControl`,
+  hidden `NgControl` lookups, render hooks, or manual validator attachment for this use case.
+  Parents supply options from existing stores and filter domain-specific eligibility.
+  Keep selection, clear, required/touched, disabled, async options and form submission covered by tests.
 
 ## Agent tooling
 
@@ -213,3 +272,28 @@ When adding another publishable domain package, start with only the layers it ne
 - MCP configuration is available in `.codex/config.toml`, `.cursor/mcp.json`, and the Claude Nx plugin settings.
 - If MCP tools are unavailable in the current session, use the installed Nx CLI and official documentation; do not claim a configured server is already connected.
 - CI monitoring skills require an actual configured CI/Nx Cloud workflow. Do not initiate monitoring or configure Nx Cloud unless requested.
+
+## Settings resources
+
+- Keep Enterprise, Accounting, Negative stock and Numbering request states independent. A read or write failure in one section must not block unrelated sections or discard their forms.
+- Retry the failed resource only. Explicit reload actions warn that unsaved edits in that section will be discarded. Disable only the form being saved.
+- Reuse CurrenciesStore/CurrenciesApiService through the public master-data API, with screen-scoped state and MASTER_DATA_API_CONFIG. Do not add a currency lookup service or aggregate settings snapshot.
+- Keep accounting/negative-stock dependencies explicit in SettingsStore; unresolved dependencies must not be treated as false/default values. Backend policy and structural locks remain authoritative.
+
+## Navigation and list reuse
+
+- Use `pendingChangesGuard` and `confirmUnsavedChanges` for route editors. Pending writes block navigation; dirty forms require a discard choice. Mark successful saves pristine before navigation. Cancellation of an HTTP subscription is not proof a write was rolled back.
+- Directory lists reuse `directoryQuery`, `directoryPageParams` and `sameDirectoryQuery`; keep their additional typed filters explicit. Reuse QueryParamSearch for URL search instead of introducing another debounce subject.
+- Settings use four focused section components with typed inputs/outputs. Keep form factories/validators in util and request/policy orchestration in SettingsStore and the container.
+- Reference lookup uses a bounded product result set plus currently selected records. Preserve labels for archived selected records without offering them as new choices; keep request state in the owning store and use UIStateContainer.
+
+## Directory status actions
+
+- Implement archive/restore as explicit container methods calling the existing store and
+  confirmation dialog. Read pending/save/error state from stores; do not wrap these actions
+  in callback-configured controllers or maintain a second request-busy signal.
+- Use Material's dialog lifecycle to prevent duplicate confirmations. Archive dialogs own
+  their request state; pending writes must still block editor navigation. Preserve unsaved
+  form values when applying a returned status change to the entity cache.
+- Refresh filtered lists after successful status changes and adjust pagination when the
+  last matching record leaves the current page. Cancellation must not reload the list.

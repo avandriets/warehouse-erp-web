@@ -47,6 +47,7 @@ export const CurrenciesStore = signalStore(
           }),
       };
     },
+    load: { pageParams: (query, offset, limit) => ({ ...query, offset, limit }) },
     events,
 
     errorMessage: apiError,

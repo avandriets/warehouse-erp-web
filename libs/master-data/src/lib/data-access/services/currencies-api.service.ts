@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 
-import { MASTER_DATA_CONFIG } from '../../config';
+import { MASTER_DATA_API_CONFIG, MASTER_DATA_CONFIG } from '../../config';
 import type {
   CurrenciesPage,
   CurrenciesQuery,
@@ -15,9 +15,10 @@ import type {
 @Injectable()
 export class CurrenciesApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${inject(MASTER_DATA_CONFIG).apiUrl.replace(/\/$/, '')}/reference-data/currencies`;
+  private readonly config = inject(MASTER_DATA_API_CONFIG, { optional: true }) ?? inject(MASTER_DATA_CONFIG);
+  private readonly base = `${this.config.apiUrl.replace(/\/$/, '')}/reference-data/currencies`;
 
-  private readonly ratesBase = `${inject(MASTER_DATA_CONFIG).apiUrl.replace(/\/$/, '')}/reference-data/currency-rates`;
+  private readonly ratesBase = `${this.config.apiUrl.replace(/\/$/, '')}/reference-data/currency-rates`;
 
   rates(): Observable<CurrencyRatesOverview> {
     return this.http.get<CurrencyRatesOverview>(this.ratesBase);

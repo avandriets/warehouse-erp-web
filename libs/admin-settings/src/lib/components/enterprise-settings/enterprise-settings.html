@@ -1,0 +1,42 @@
+<ui-state-container [state]="state()"
+                    [resolved]="enterpriseContent"
+                    [actionError]="actionError()"
+                    [actionErrorActions]="enterpriseReload"
+                    (retry)="reloadRequested.emit()"
+                    (actionErrorDismissed)="errorDismissed.emit()" />
+<ng-template #enterpriseReload>
+  <p class="mt-2 mb-0">Reloading discards unsaved changes in this section.</p><button mat-stroked-button
+          type="button"
+          [disabled]="state().pending"
+          (click)="reloadRequested.emit()">Reload section</button>
+</ng-template>
+<ng-template #enterpriseContent>
+  <form class="mt-6 max-w-4xl"
+        [formGroup]="form()"
+        (ngSubmit)="saveRequested.emit()">
+    <fieldset class="m-0 grid grid-cols-1 gap-x-5 gap-y-2 border-0 p-0 md:grid-cols-2"
+              [disabled]="state().pending">
+      @for (field of fields; track field.key) {
+        <mat-form-field appearance="outline"
+                        [class.md:col-span-2]="field.multiline">
+          <mat-label>{{ field.label }}</mat-label>
+          @if (field.multiline) {
+            <textarea matInput
+                      rows="3"
+                      [formControlName]="field.key"></textarea>
+          }
+          @else {
+            <input matInput
+                   [formControlName]="field.key" />
+          }
+          @if (form().controls[field.key].invalid) {
+            <mat-error>{{ field.key === 'logo_url' ? 'Enter a valid HTTPS URL.' : 'Use at most 255 characters.' }}</mat-error>
+          }
+        </mat-form-field>
+      }
+    </fieldset>
+    <button mat-flat-button
+            type="submit"
+            [disabled]="state().pending || form().invalid || !form().dirty">{{ state().pending ? 'Saving…' : 'Save enterprise' }}</button>
+  </form>
+</ng-template>

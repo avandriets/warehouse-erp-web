@@ -1,9 +1,10 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, ViewContainerRef } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import type { PageEvent } from '@angular/material/paginator';
@@ -21,7 +22,7 @@ import { VatRatesApiService } from '../../../../data-access/services';
 import { VatRatesStore } from '../../../../data-access/stores';
 import type { TaxTreatment, VatRate, VatRatesQuery } from '../../../../types';
 import { TAX_TREATMENT_LABELS } from '../../../../types';
-import { createDirectoryStatusActions } from '../../../../util';
+import { directoryPageParams, directoryQuery, sameDirectoryQuery } from '../../../../util';
 import { DeleteVatRateDialog } from '../../components';
 
 @Component({
@@ -47,6 +48,8 @@ import { DeleteVatRateDialog } from '../../components';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VatRates {
+  private readonly viewContainerRef = inject(ViewContainerRef);
+  private readonly dialog = inject(MatDialog);
   private readonly store = inject(VatRatesStore);
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly destroyRef = inject(DestroyRef);
@@ -56,35 +59,16 @@ export class VatRates {
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly requestParams = computed<VatRatesQuery>(() => {
     const params = this.params();
-    const limit = Number(params.get('limit') ?? 25);
-    const offset = Number(params.get('offset') ?? 0);
-    const active = params.get('active');
 
     return {
-      q: params.get('q')?.trim() || undefined,
-      active: active === 'all' ? undefined : active !== 'false',
-      limit: [10, 25, 50, 100].includes(limit) ? limit : 25,
-      offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0,
+      ...directoryQuery(params),
     };
   });
 
-  readonly statusActions = createDirectoryStatusActions<VatRate>({
-    pending: () => !!this.store.entityState().pending || this.store.saving(),
-    canEdit: () => this.canEdit(),
-    archiveDialog: DeleteVatRateDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: () => {
-      if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
-        void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
-      } else {
-        this.loadQuery(this.requestParams()).subscribe();
-      }
-    },
-  });
   readonly actionError = this.store.actionError;
   readonly state = computed(() => ({
     ...this.store.entityState(),
-    pending: this.store.entityState().pending || this.store.saving() || this.statusActions.busy(),
+    pending: this.store.entityState().pending || this.store.saving(),
   }));
   readonly records = this.store.entities;
   readonly labels = TAX_TREATMENT_LABELS;
@@ -112,9 +96,7 @@ export class VatRates {
     });
     toObservable(this.requestParams)
       .pipe(
-        distinctUntilChanged(
-          (a, b) => a.q === b.q && a.active === b.active && a.limit === b.limit && a.offset === b.offset,
-        ),
+        distinctUntilChanged(sameDirectoryQuery),
         switchMap(query => {
           this.store.reset();
 
@@ -136,24 +118,53 @@ export class VatRates {
   page(event: PageEvent): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
-        limit: event.pageSize === 25 ? null : event.pageSize,
-        offset: event.pageIndex * event.pageSize || null,
-      },
+      queryParams: directoryPageParams(event),
       queryParamsHandling: 'merge',
     });
   }
 
-  deleteRecord(record: VatRate): void {
-    this.statusActions.archive(record);
+  archive(record: VatRate): void {
+    if (this.state().pending || !this.canEdit() || !record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteVatRateDialog, VatRate, VatRate>(DeleteVatRateDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.refreshAfterStatusChange();
+        }
+      });
   }
 
-  restoreRecord(record: VatRate): void {
-    this.statusActions.restore(record);
+  restore(record: VatRate): void {
+    if (this.state().pending || !this.canEdit() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshAfterStatusChange());
   }
 
   dismissActionError(): void {
     this.store.dismissActionError();
+  }
+
+  private refreshAfterStatusChange(): void {
+    if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
+      void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
+    } else {
+      this.loadQuery(this.requestParams()).subscribe();
+    }
   }
 
   private loadQuery(query: VatRatesQuery): Observable<unknown> {

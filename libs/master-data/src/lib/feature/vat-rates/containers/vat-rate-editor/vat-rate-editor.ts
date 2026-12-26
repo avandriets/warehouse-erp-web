@@ -1,13 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, ViewContainerRef } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { UIStateStatus } from '@warehouse/shared';
-import { entityEditorState, PageLayout, UIStateContainerComponent } from '@warehouse/shared';
+import { confirmUnsavedChanges, entityEditorState, PageLayout, UIStateContainerComponent } from '@warehouse/shared';
 import { distinctUntilChanged, finalize, map } from 'rxjs';
 
 import { MASTER_DATA_CONFIG } from '../../../../config';
@@ -15,7 +16,6 @@ import { VatRatesApiService } from '../../../../data-access/services';
 import { VatRatesStore } from '../../../../data-access/stores';
 import type { TaxTreatment, VatRate } from '../../../../types';
 import { TAX_TREATMENT_LABELS, TAX_TREATMENTS } from '../../../../types';
-import { createDirectoryStatusActions } from '../../../../util';
 import { DeleteVatRateDialog } from '../../components';
 
 @Component({
@@ -35,6 +35,9 @@ import { DeleteVatRateDialog } from '../../components';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VatRateEditor {
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly viewContainerRef = inject(ViewContainerRef);
+  private readonly dialog = inject(MatDialog);
   private readonly store = inject(VatRatesStore);
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly route = inject(ActivatedRoute);
@@ -48,19 +51,12 @@ export class VatRateEditor {
   readonly treatments = TAX_TREATMENTS;
   readonly record = computed(() => this.store.entityById(this.id()));
   readonly canManage = computed(() => this.config.hasPermission('settings.manage'));
-  readonly statusActions = createDirectoryStatusActions<VatRate>({
-    pending: (): boolean => !!this.state().pending,
-    canEdit: () => this.config.hasPermission('settings.manage'),
-    archiveDialog: DeleteVatRateDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: record => this.store.upsert(record),
-  });
   readonly state = computed<UIStateStatus<string>>(() =>
     entityEditorState({
       editing: this.editing,
       exists: !!this.store.entityById(this.id()),
       operation: this.store.operationById(this.id()),
-      saving: this.store.saving() || this.statusActions.busy(),
+      saving: this.store.saving(),
     }),
   );
   readonly actionError = computed(() => (this.state().rejected ? null : this.store.actionError()));
@@ -136,8 +132,48 @@ export class VatRateEditor {
         })
       : this.store.create({ ...values, active: true, rate: values.treatment === 'TAXABLE' ? values.rate : '0' });
     request.pipe(finalize(() => this.applyFormLocks())).subscribe(() => {
+      this.form.markAsPristine();
       this.back();
     });
+  }
+
+  archive(record: VatRate): void {
+    if (this.state().pending || !this.canManage() || !record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteVatRateDialog, VatRate, VatRate>(DeleteVatRateDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.store.upsert(saved);
+        }
+      });
+  }
+
+  restore(record: VatRate): void {
+    if (this.state().pending || !this.canManage() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
+  }
+
+  canLeave(): boolean {
+    return confirmUnsavedChanges(
+      this.form.dirty,
+      this.store.saving() || this.dialog.openDialogs.some(dialog => dialog.disableClose),
+    );
   }
 
   back(): void {

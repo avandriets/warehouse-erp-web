@@ -1,9 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, ViewContainerRef } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import type { PageEvent } from '@angular/material/paginator';
@@ -20,7 +21,7 @@ import { MASTER_DATA_CONFIG } from '../../../../config';
 import { CurrenciesApiService } from '../../../../data-access/services';
 import { CurrenciesStore, CurrencyRatesStore } from '../../../../data-access/stores';
 import type { CurrenciesQuery, Currency, CurrencyRate } from '../../../../types';
-import { createDirectoryStatusActions } from '../../../../util';
+import { directoryPageParams, directoryQuery, sameDirectoryQuery } from '../../../../util';
 import { DeleteCurrencyDialog } from '../../components';
 
 @Component({
@@ -46,6 +47,8 @@ import { DeleteCurrencyDialog } from '../../components';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Currencies {
+  private readonly viewContainerRef = inject(ViewContainerRef);
+  private readonly dialog = inject(MatDialog);
   private readonly store = inject(CurrenciesStore);
   private readonly ratesStore = inject(CurrencyRatesStore);
   private readonly config = inject(MASTER_DATA_CONFIG);
@@ -56,36 +59,16 @@ export class Currencies {
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly requestParams = computed<CurrenciesQuery>(() => {
     const params = this.params();
-    const limit = Number(params.get('limit') ?? 25);
-    const offset = Number(params.get('offset') ?? 0);
-    const active = params.get('active');
 
     return {
-      q: params.get('q')?.trim() || undefined,
-      active: active === 'all' ? undefined : active !== 'false',
-      limit: [10, 25, 50, 100].includes(limit) ? limit : 25,
-      offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0,
+      ...directoryQuery(params),
     };
   });
 
-  readonly statusActions = createDirectoryStatusActions<Currency>({
-    pending: () => !!this.store.entityState().pending || this.store.saving(),
-    canEdit: () => this.canEdit(),
-    canArchive: record => this.rates()?.base_currency?.id !== record.id,
-    archiveDialog: DeleteCurrencyDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: () => {
-      if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
-        void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
-      } else {
-        this.loadQuery(this.requestParams()).subscribe();
-      }
-    },
-  });
   readonly actionError = this.store.actionError;
   readonly state = computed(() => ({
     ...this.store.entityState(),
-    pending: this.store.entityState().pending || this.store.saving() || this.statusActions.busy(),
+    pending: this.store.entityState().pending || this.store.saving(),
   }));
   readonly records = this.store.entities;
   readonly ratesState = this.ratesStore.state;
@@ -116,9 +99,7 @@ export class Currencies {
     });
     toObservable(this.requestParams)
       .pipe(
-        distinctUntilChanged(
-          (a, b) => a.q === b.q && a.active === b.active && a.limit === b.limit && a.offset === b.offset,
-        ),
+        distinctUntilChanged(sameDirectoryQuery),
         switchMap(query => {
           this.store.reset();
 
@@ -167,24 +148,61 @@ export class Currencies {
   page(event: PageEvent): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
-        limit: event.pageSize === 25 ? null : event.pageSize,
-        offset: event.pageIndex * event.pageSize || null,
-      },
+      queryParams: directoryPageParams(event),
       queryParamsHandling: 'merge',
     });
   }
 
-  deleteRecord(record: Currency): void {
-    this.statusActions.archive(record);
+  archive(record: Currency): void {
+    if (
+      this.state().pending ||
+      !this.canEdit() ||
+      !record.active ||
+      this.dialog.openDialogs.length > 0 ||
+      !(this.rates()?.base_currency?.id !== record.id)
+    ) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteCurrencyDialog, Currency, Currency>(DeleteCurrencyDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.refreshAfterStatusChange();
+        }
+      });
   }
 
-  restoreRecord(record: Currency): void {
-    this.statusActions.restore(record);
+  restore(record: Currency): void {
+    if (this.state().pending || !this.canEdit() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.refreshAfterStatusChange();
+      });
   }
 
   dismissActionError(): void {
     this.store.dismissActionError();
+  }
+
+  private refreshAfterStatusChange(): void {
+    if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
+      void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
+    } else {
+      this.loadQuery(this.requestParams()).subscribe();
+    }
   }
 
   private loadQuery(query: CurrenciesQuery): Observable<unknown> {

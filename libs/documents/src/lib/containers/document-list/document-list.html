@@ -1,0 +1,45 @@
+<ui-page-layout class="mx-auto w-full max-w-6xl">
+  <a pageBreadcrumb
+     routerLink="/documents"
+     class="hover:underline">Documents</a>
+  <h1 pageTitle
+      class="m-0 text-xl font-semibold">{{ title }}</h1>
+  <div pageActions>
+    @if (canCreate) {
+      <a mat-flat-button
+         aria-label="Create document"
+         routerLink="new"
+         queryParamsHandling="preserve"><mat-icon>add</mat-icon>Create document</a>
+    }
+  </div>
+  <div pageBody
+       class="mt-6">
+    <ui-state-container [state]="referenceState()"
+                        (retry)="loadReferences()" />
+    <erp-document-filters [form]="filters"
+                          [warehouses]="warehouses()"
+                          [busy]="loading()"
+                          [failed]="!!error()"
+                          [total]="total()"
+                          [hasFilters]="hasFilters()"
+                          [hasAdvancedFilters]="hasAdvancedFilters()"
+                          [(expanded)]="filtersExpanded"
+                          (changed)="apply()"
+                          (resetRequested)="resetFilters()" />
+    <ui-state-container [state]="state()"
+                        [resolved]="documents"
+                        [empty]="documents"
+                        (retry)="retry()" />
+    <ng-template #documents>
+      <erp-document-table [rows]="rows()"
+                          [warehouses]="warehouses()"
+                          [total]="total()"
+                          [limit]="limit()"
+                          [offset]="offset()"
+                          [busy]="loading()"
+                          [emptyTitle]="emptyTitle()"
+                          [emptyDescription]="emptyDescription()"
+                          (pageChanged)="page($event)" />
+    </ng-template>
+  </div>
+</ui-page-layout>

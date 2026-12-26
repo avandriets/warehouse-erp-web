@@ -8,7 +8,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { MASTER_DATA_CONFIG } from '../../config';
 import type { Unit } from '../../types';
-import { DeleteUnitDialog, UnitSelect } from './components';
+import { DeleteUnitDialog } from './components';
 import { UnitEditor, Units } from './containers';
 import { UNITS_ROUTES } from './units.routes';
 
@@ -45,7 +45,7 @@ describe('units workflow', () => {
   let harness: RouterTestingHarness;
   const snackBar = { open: vi.fn() };
   const can = vi.fn(() => true);
-  const dialog = { open: vi.fn() };
+  const dialog = { openDialogs: [], open: vi.fn() };
   beforeEach(async () => {
     snackBar.open.mockClear();
     can.mockReset().mockReturnValue(true);
@@ -159,6 +159,20 @@ describe('units workflow', () => {
     http.expectOne(req => req.url === base).flush({ items: [gram], total: 1 });
   });
 
+  it('offers only root units of the selected dimension in the base-unit field', async () => {
+    const page = await harness.navigateByUrl('/custom/units/create', UnitEditor);
+    const length = { ...kg, id: 'm', dimension: 'LENGTH' };
+    http.expectOne(req => req.url === base).flush({ items: [kg, gram, length], total: 3 });
+    page.form.patchValue({ dimension: 'MASS', is_derived: true });
+    harness.detectChanges();
+    expect(page.baseUnitOptions().map(option => option.id)).toEqual(['kg']);
+    page.form.controls.base_unit_id.setValue('g');
+    expect(page.form.controls.base_unit_id.hasError('referenceSelection')).toBe(true);
+    page.form.controls.dimension.setValue('LENGTH');
+    harness.detectChanges();
+    expect(page.baseUnitOptions().map(option => option.id)).toEqual(['m']);
+  });
+
   it('clears an incompatible base when the creation dimension changes', async () => {
     const page = await harness.navigateByUrl('/custom/units/create', UnitEditor);
     references();
@@ -231,7 +245,7 @@ describe('units workflow', () => {
     const page = await harness.navigateByUrl('/custom/units', Units);
     http.expectOne(req => req.url === base).flush({ items: [kg], total: 1 });
     harness.detectChanges();
-    page.deleteRecord(kg);
+    page.archive(kg);
     expect(dialog.open).not.toHaveBeenCalled();
     expect(harness.routeNativeElement?.querySelector('a[href$="create"]')).toBeNull();
     expect(UNITS_ROUTES.map(route => route.data?.['permission'])).toEqual([
@@ -239,78 +253,6 @@ describe('units workflow', () => {
       'catalog.create',
       'catalog.edit',
     ]);
-  });
-});
-
-describe('UnitSelect local options', () => {
-  const option = kg;
-  it('resolves parent-provided ids, filters locally, and emits selected ids', () => {
-    const fixture = TestBed.createComponent(UnitSelect);
-    fixture.componentRef.setInput('items', [option, { ...option, id: 'archived', active: false }]);
-    fixture.componentRef.setInput('dimension', 'MASS');
-    fixture.detectChanges();
-    const picker = fixture.componentInstance;
-    const changed = vi.fn();
-    picker.registerOnChange(changed);
-    picker.writeValue(option.id);
-    fixture.detectChanges();
-    expect(picker.value.value).toEqual(option);
-    expect(changed).not.toHaveBeenCalled();
-    picker.search();
-    expect(picker.options()).toEqual([option]);
-    picker.value.setValue('does not exist');
-    expect(picker.options()).toEqual([]);
-    expect(picker.validate()).toEqual({ unitSelection: true });
-    picker.value.setValue(option);
-    expect(picker.validate()).toBeNull();
-    expect(changed).toHaveBeenLastCalledWith(option.id);
-    picker.clear();
-    expect(changed).toHaveBeenLastCalledWith(null);
-  });
-  it('filters roots, dimension, excluded units and unclassified units without fetching again', () => {
-    const fixture = TestBed.createComponent(UnitSelect);
-    fixture.componentRef.setInput('items', [
-      kg,
-      gram,
-      { ...kg, id: 'count', dimension: 'COUNT' },
-      { ...kg, id: 'other', dimension: 'OTHER' },
-      { ...kg, id: 'archived', active: false },
-    ]);
-    fixture.componentRef.setInput('dimension', 'MASS');
-    const picker = fixture.componentInstance;
-    fixture.detectChanges();
-    expect(picker.options().map(item => item.id)).toEqual(['kg']);
-    fixture.componentRef.setInput('rootOnly', false);
-    expect(picker.options().map(item => item.id)).toEqual(['kg', 'g']);
-    fixture.componentRef.setInput('dimension', null);
-    fixture.componentRef.setInput('physicalOnly', true);
-    fixture.componentRef.setInput('excludedId', 'kg');
-    expect(picker.options().map(item => item.id)).toEqual(['g', 'count']);
-    picker.writeValue('g');
-    const validationChanged = vi.fn();
-    picker.registerOnValidatorChange(validationChanged);
-    fixture.componentRef.setInput('dimension', 'COUNT');
-    fixture.detectChanges();
-    expect(validationChanged).toHaveBeenCalled();
-    expect(picker.validate()).toEqual({ unitSelection: true });
-  });
-
-  it('retains archived selections and rejects ids missing from the snapshot', () => {
-    const fixture = TestBed.createComponent(UnitSelect);
-    fixture.componentRef.setInput('items', [{ ...option, active: false }]);
-    fixture.componentRef.setInput('allowArchived', true);
-    fixture.componentRef.setInput('dimension', 'MASS');
-    const picker = fixture.componentInstance;
-    picker.writeValue(option.id);
-    fixture.detectChanges();
-    expect(picker.validate()).toBeNull();
-    expect(picker.options()).toEqual([]);
-    picker.writeValue('missing');
-    expect(picker.validate()).toEqual({ unitSelection: true });
-    fixture.componentRef.setInput('items', [{ ...option, id: 'missing' }]);
-    fixture.detectChanges();
-    expect(picker.value.value).toEqual({ ...option, id: 'missing' });
-    expect(picker.validate()).toBeNull();
   });
 });
 

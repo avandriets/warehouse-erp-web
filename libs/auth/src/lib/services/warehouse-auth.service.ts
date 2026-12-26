@@ -1,8 +1,22 @@
 import { inject, Injectable, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '@auth0/auth0-angular';
 import type { Observable } from 'rxjs';
-import { finalize, map, of, shareReplay, switchMap, tap } from 'rxjs';
+import {
+  combineLatest,
+  defer,
+  distinctUntilChanged,
+  EMPTY,
+  finalize,
+  map,
+  of,
+  shareReplay,
+  skip,
+  Subject,
+  switchMap,
+  takeUntil,
+  tap,
+} from 'rxjs';
 
 import { AUTH_CONFIG } from '../providers';
 import type { CurrentUser, OwnProfileUpdate } from '../types';
@@ -14,12 +28,28 @@ export class WarehouseAuthService {
   private readonly auth = inject(AuthService);
   private readonly identityApi = inject(IdentityApiService);
   private readonly identity = signal<CurrentUser | null>(null);
+  private readonly sessionEnded = new Subject<void>();
+  private sessionVersion = 0;
   private currentUserRequest$: Observable<CurrentUser> | null = null;
 
   readonly authenticated = toSignal(this.auth.isAuthenticated$, { initialValue: false });
   readonly loading = toSignal(this.auth.isLoading$, { initialValue: true });
   readonly error = toSignal(this.auth.error$, { initialValue: null });
   readonly user = toSignal(this.auth.user$, { initialValue: null });
+
+  constructor() {
+    combineLatest([this.auth.isAuthenticated$, this.auth.user$])
+      .pipe(
+        map(([authenticated, user]) => ({ authenticated, subject: user?.sub ?? null })),
+        distinctUntilChanged(
+          (previous, current) =>
+            previous.authenticated === current.authenticated && previous.subject === current.subject,
+        ),
+        skip(1),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.invalidateSession());
+  }
 
   get currentUser(): CurrentUser | null {
     return this.identity();
@@ -38,7 +68,7 @@ export class WarehouseAuthService {
   }
 
   logout(): void {
-    this.currentUser = null;
+    this.invalidateSession();
     this.auth.logout({ logoutParams: { returnTo: this.config.authorizationParams?.['redirect_uri'] ?? '' } });
   }
 
@@ -53,8 +83,14 @@ export class WarehouseAuthService {
       return of(this.currentUser);
     }
 
-    this.currentUserRequest$ ??= this.fetchCurrentUser().pipe(
-      finalize(() => (this.currentUserRequest$ = null)),
+    const version = this.sessionVersion;
+    this.currentUserRequest$ ??= defer(() => (version === this.sessionVersion ? this.fetchCurrentUser() : EMPTY)).pipe(
+      takeUntil(this.sessionEnded),
+      finalize(() => {
+        if (version === this.sessionVersion) {
+          this.currentUserRequest$ = null;
+        }
+      }),
       shareReplay({ bufferSize: 1, refCount: true }),
     );
 
@@ -62,7 +98,9 @@ export class WarehouseAuthService {
   }
 
   updateOwnProfile(payload: OwnProfileUpdate): Observable<CurrentUser> {
-    return this.ensureCurrentUser().pipe(
+    const version = this.sessionVersion;
+
+    return defer(() => (version === this.sessionVersion ? this.ensureCurrentUser() : EMPTY)).pipe(
       switchMap(current =>
         this.identityApi.updateOwnProfile(payload).pipe(
           map(profile => ({
@@ -75,12 +113,20 @@ export class WarehouseAuthService {
           })),
         ),
       ),
+      takeUntil(this.sessionEnded),
       tap(user => (this.currentUser = user)),
     );
   }
 
   can(permission: string): boolean {
     return this.currentUser?.status === 'ACTIVE' && this.currentUser.permissions.includes(permission);
+  }
+
+  private invalidateSession(): void {
+    this.sessionVersion += 1;
+    this.currentUserRequest$ = null;
+    this.currentUser = null;
+    this.sessionEnded.next();
   }
 
   private fetchCurrentUser(): Observable<CurrentUser> {

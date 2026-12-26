@@ -1,5 +1,5 @@
 import type { Observable } from 'rxjs';
-import { defer, EMPTY, expand, reduce, throwError } from 'rxjs';
+import { defer, EMPTY, expand, map, throwError, toArray } from 'rxjs';
 
 /** Load every reference page once; consumers filter the resulting snapshot locally. */
 export function loadAllPages<T>(
@@ -19,6 +19,7 @@ export function loadAllPages<T>(
 
       return fetch((index + 1) * limit, limit);
     }),
-    reduce((items, page) => [...items, ...page.items], [] as T[]),
+    toArray(),
+    map(pages => pages.flatMap(page => page.items)),
   );
 }

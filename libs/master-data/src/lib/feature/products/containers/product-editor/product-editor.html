@@ -79,18 +79,29 @@
                  maxlength="255" />
           <mat-error>Enter a name (up to 255 characters).</mat-error>
         </mat-form-field>
-        <md-category-select label="Category"
-                            hint="Used to group products."
-                            formControlName="category_id"
-                            [items]="categories.entities()"
-                            [allowArchived]="editing" />
-        <md-unit-select label="Storage unit"
-                        formControlName="storage_unit_id"
-                        [items]="units.entities()"
-                        [hint]="editing ? 'Stock is recorded in this unit. It cannot be changed after creation.' : 'Stock quantities are recorded in this unit.'"
-                        [dimension]="null"
-                        [rootOnly]="false"
-                        [allowArchived]="editing" />
+        <ui-single-select required
+                          label="Category"
+                          bindValue="id"
+                          bindLabel="name"
+                          class="w-full"
+                          hint="Used to group products."
+                          errorMessage="Choose a category from the list."
+                          formControlName="category_id"
+                          [showError]="form.controls.category_id.invalid && form.controls.category_id.touched"
+                          [items]="categories.entities()"
+                          [allowArchived]="editing" />
+        <ui-single-select required
+                          label="Storage unit"
+                          bindValue="id"
+                          bindLabel="name"
+                          class="w-full"
+                          errorMessage="Choose a unit from the list."
+                          formControlName="storage_unit_id"
+                          [searchFields]="['code', 'name', 'symbol']"
+                          [hint]="editing ? 'Stock is recorded in this unit. It cannot be changed after creation.' : 'Stock quantities are recorded in this unit.'"
+                          [showError]="form.controls.storage_unit_id.invalid && form.controls.storage_unit_id.touched"
+                          [items]="units.entities()"
+                          [allowArchived]="editing" />
         <mat-form-field appearance="outline">
           <mat-label>Brand</mat-label>
           <input matInput
@@ -105,9 +116,16 @@
                     formControlName="description">
 </textarea>
         </mat-form-field>
-        <md-product-reference-select formControlName="default_vat_rate_id"
-                                     [items]="vatRates.entities()"
-                                     [allowArchived]="editing" />
+        <ui-single-select label="VAT rate"
+                          bindValue="id"
+                          bindLabel="name"
+                          class="w-full"
+                          hint="Leave empty to use the enterprise default."
+                          errorMessage="Choose a record from the list."
+                          formControlName="default_vat_rate_id"
+                          [showError]="form.controls.default_vat_rate_id.invalid && form.controls.default_vat_rate_id.touched"
+                          [items]="vatRates.entities()"
+                          [allowArchived]="editing" />
         <mat-checkbox formControlName="batch_expiry_required">Require batch expiry dates</mat-checkbox>
         <p class="m-0 text-sm text-muted">This product can hold stock only in warehouses with batch tracking when expiry dates are required.</p>
       </form>

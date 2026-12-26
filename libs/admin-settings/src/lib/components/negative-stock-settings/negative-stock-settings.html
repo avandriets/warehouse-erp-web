@@ -1,0 +1,34 @@
+<ui-state-container [state]="state()"
+                    [resolved]="negativeContent"
+                    [actionError]="actionError()"
+                    [actionErrorActions]="negativeReload"
+                    (retry)="reloadRequested.emit()"
+                    (actionErrorDismissed)="errorDismissed.emit()" />
+<ng-template #negativeReload>
+  <p class="mt-2 mb-0">Reloading discards unsaved changes in this section.</p><button mat-stroked-button
+          type="button"
+          [disabled]="state().pending"
+          (click)="reloadRequested.emit()">Reload section</button>
+</ng-template>
+<ng-template #negativeContent>
+  <section class="mt-10 max-w-3xl border-t border-outline pt-6"
+           aria-labelledby="negative-title">
+    <h2 id="negative-title"
+        class="m-0 mb-4 text-lg font-semibold">Negative stock</h2>
+    <form [formGroup]="form()"
+          (ngSubmit)="saveRequested.emit()">
+      <mat-checkbox formControlName="allowed">Allow negative stock</mat-checkbox>
+      <p class="text-sm text-muted">Global default for inventory policies. More specific overrides may apply.</p>
+      @if (unavailable()) {
+        <p role="status"
+           class="text-sm text-muted">Negative stock is unavailable with cost accounting enabled. Save accounting changes before editing this policy.</p>
+      }
+      @if (scopedNegative()) {
+        <p class="text-sm text-error">Enabled scoped negative-stock overrides exist. They must also be cleared before enabling cost accounting.</p>
+      }
+      <button mat-flat-button
+              type="submit"
+              [disabled]="form().disabled || state().pending || !form().dirty">{{ state().pending ? 'Saving…' : 'Save negative-stock policy' }}</button>
+    </form>
+  </section>
+</ng-template>

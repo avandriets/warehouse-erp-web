@@ -142,8 +142,29 @@ Dictionary editors use PageLayout `pageActions` for Save/Cancel, with submit but
 
 Barcode and measurement status is managed through Archive/Restore table actions. Archive requires confirmation; Restore sends a status-only PATCH. Their edit dialogs do not expose an Active checkbox or include status in ordinary saves.
 
-All directory editors manage status with Archive/Restore in PageLayout actions; no editor exposes an Active checkbox. Ordinary updates omit status, and new records start active. Lists expose the same status actions and preserve their filters/pagination when refreshing. A shared `createDirectoryStatusActions` helper owns confirmation orchestration, cancellation, permissions and repeated-click guards; stores still own requests and snackbar events. Archive dialogs return the saved record so cards update their cache without resetting unsaved fields. Backend accounting-reference and warehouse permission locks remain authoritative.
+All directory editors manage status with Archive/Restore in PageLayout actions; no editor exposes an Active checkbox. Ordinary updates omit status, and new records start active. Lists expose the same status actions and preserve their filters/pagination when refreshing. Containers expose explicit `archive` and `restore` methods. Request progress, errors and snackbar events come from the owning stores; there is no second action controller or local request-busy flag. Material owns open-dialog state and prevents duplicate confirmations. Archive dialogs return the saved record so cards update their cache without resetting unsaved fields. Backend accounting-reference and warehouse permission locks remain authoritative.
 
 Reload actions are absent from form action panels. Load failures use the state container Retry action; write failures may render a reload action next to the error with an explicit warning that reloading discards unsaved changes. Creation forms do not offer record reload for write failures.
 
 No master-data or settings request requires a client-supplied edit version. Stores send field changes directly; later successful saves win for supplied fields. Server revision numbers are audit metadata only. Ordinary business conflicts are displayed without version-conflict recovery text.
+
+Document screens reuse the public ProductsStore, UnitsStore, CurrenciesStore, WarehousesStore and
+AdjustmentReasonsStore exports with their existing API services. Each supports `loadAll()`
+through explicit `load.pageParams`. Hosts outside directory routes can provide
+`MASTER_DATA_API_CONFIG` containing `apiUrl`; ordinary directory hosts continue to use
+`MASTER_DATA_CONFIG`. Reference store instances remain screen-scoped to isolate pagination
+and cancel requests when the screen is destroyed.
+
+Searchable reference fields reuse `SingleSelect` from `@warehouse/shared` with `items`,
+`bindValue`, `bindLabel`, `required`, and an explicit parent `[showError]`. It uses OnPush
+and explicit markForCheck for programmatic CVA updates, following APX. It owns the Material field
+and uses standard `NG_VALUE_ACCESSOR`/`NG_VALIDATORS` providers. Forms store UUIDs;
+parents supply store data and filter business restrictions (category ancestry, unit dimensions,
+base units, and measurement exclusions). Do not add reference-specific wrappers or inheritance.
+
+Directory URL normalization, pagination parameters and shallow query comparison reuse the pure
+directoryQuery/directoryPageParams/sameDirectoryQuery helpers; feature-specific filters remain
+explicit. All directory editor routes use the shared pendingChangesGuard. Successful saves mark
+the form pristine before navigation; pending writes cannot be interrupted through route changes.
+ProductsStore additionally exposes bounded search and retained-reference resolution for document
+selection; ordinary directory loading/pagination still uses the existing entity feature.

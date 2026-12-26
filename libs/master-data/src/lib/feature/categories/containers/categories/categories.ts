@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, ViewContainerRef } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import type { PageEvent } from '@angular/material/paginator';
@@ -19,7 +20,7 @@ import { MASTER_DATA_CONFIG } from '../../../../config';
 import { CategoriesApiService } from '../../../../data-access/services';
 import { CategoriesStore } from '../../../../data-access/stores';
 import type { CategoriesQuery, Category } from '../../../../types';
-import { createDirectoryStatusActions } from '../../../../util';
+import { directoryPageParams, directoryQuery, sameDirectoryQuery } from '../../../../util';
 import { CategoryBreadcrumbs, DeleteCategoryDialog } from '../../components';
 
 @Component({
@@ -45,6 +46,8 @@ import { CategoryBreadcrumbs, DeleteCategoryDialog } from '../../components';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Categories {
+  private readonly viewContainerRef = inject(ViewContainerRef);
+  private readonly dialog = inject(MatDialog);
   private readonly store = inject(CategoriesStore);
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly destroyRef = inject(DestroyRef);
@@ -54,37 +57,18 @@ export class Categories {
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly requestParams = computed<CategoriesQuery>(() => {
     const params = this.params();
-    const limit = Number(params.get('limit') ?? 25);
-    const offset = Number(params.get('offset') ?? 0);
-    const active = params.get('active');
 
     return {
-      q: params.get('q')?.trim() || undefined,
+      ...directoryQuery(params),
       parent_id: params.get('parent_id') || undefined,
       root_only: !params.get('parent_id') && params.get('root_only') === 'true',
-      active: active === 'all' ? undefined : active !== 'false',
-      limit: [10, 25, 50, 100].includes(limit) ? limit : 25,
-      offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0,
     };
   });
 
-  readonly statusActions = createDirectoryStatusActions<Category>({
-    pending: () => !!this.store.entityState().pending || this.store.saving(),
-    canEdit: () => this.canEdit(),
-    archiveDialog: DeleteCategoryDialog,
-    restore: record => this.store.update({ id: record.id, payload: { active: true } }),
-    accept: () => {
-      if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
-        void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
-      } else {
-        this.loadQuery(this.requestParams()).subscribe();
-      }
-    },
-  });
   readonly actionError = this.store.actionError;
   readonly state = computed(() => ({
     ...this.store.entityState(),
-    pending: this.store.entityState().pending || this.store.saving() || this.statusActions.busy(),
+    pending: this.store.entityState().pending || this.store.saving(),
   }));
   readonly records = this.store.entities;
   readonly displayedColumns = ['code', 'name', 'parent', 'description', 'status', 'actions'];
@@ -126,15 +110,7 @@ export class Categories {
     });
     toObservable(this.requestParams)
       .pipe(
-        distinctUntilChanged(
-          (a, b) =>
-            a.q === b.q &&
-            a.active === b.active &&
-            a.limit === b.limit &&
-            a.offset === b.offset &&
-            a.parent_id === b.parent_id &&
-            a.root_only === b.root_only,
-        ),
+        distinctUntilChanged(sameDirectoryQuery),
         switchMap(query => {
           this.store.reset();
 
@@ -152,24 +128,53 @@ export class Categories {
   page(event: PageEvent): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
-        limit: event.pageSize === 25 ? null : event.pageSize,
-        offset: event.pageIndex * event.pageSize || null,
-      },
+      queryParams: directoryPageParams(event),
       queryParamsHandling: 'merge',
     });
   }
 
-  deleteRecord(record: Category): void {
-    this.statusActions.archive(record);
+  archive(record: Category): void {
+    if (this.state().pending || !this.canEdit() || !record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.dialog
+      .open<DeleteCategoryDialog, Category, Category>(DeleteCategoryDialog, {
+        data: record,
+        width: '480px',
+        maxWidth: '95vw',
+        viewContainerRef: this.viewContainerRef,
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(saved => {
+        if (saved) {
+          this.refreshAfterStatusChange();
+        }
+      });
   }
 
-  restoreRecord(record: Category): void {
-    this.statusActions.restore(record);
+  restore(record: Category): void {
+    if (this.state().pending || !this.canEdit() || record.active || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+
+    this.store
+      .update({ id: record.id, payload: { active: true } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshAfterStatusChange());
   }
 
   dismissActionError(): void {
     this.store.dismissActionError();
+  }
+
+  private refreshAfterStatusChange(): void {
+    if (this.requestParams().active !== undefined && this.records().length === 1 && this.offset() > 0) {
+      void this.page({ pageIndex: this.pageIndex() - 1, pageSize: this.pageSize(), length: this.total() });
+    } else {
+      this.loadQuery(this.requestParams()).subscribe();
+    }
   }
 
   private loadQuery(query: CategoriesQuery): Observable<unknown> {

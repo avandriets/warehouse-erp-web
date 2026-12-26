@@ -25,12 +25,16 @@
                            placeholder="Code, name or barcode"
                            [maxLength]="255"
                            [resetParams]="{ offset: null }" />
-    <md-category-select class="block w-full sm:w-64 sm:shrink-0"
-                        label="Category"
-                        [items]="categories.entities()"
-                        [compact]="true"
-                        [formControl]="category"
-                        [allowArchived]="true" />
+    <ui-single-select label="Category"
+                      bindValue="id"
+                      bindLabel="name"
+                      class="block w-full sm:w-64 sm:shrink-0"
+                      subscriptSizing="dynamic"
+                      errorMessage="Choose a category from the list."
+                      [showError]="category.invalid && category.touched"
+                      [items]="categories.entities()"
+                      [formControl]="category"
+                      [allowArchived]="true" />
     <div class="block w-full sm:w-44 sm:shrink-0">
       <mat-form-field appearance="outline"
                       subscriptSizing="dynamic"
@@ -162,7 +166,7 @@
                               type="button"
                               [disabled]="state().pending"
                               [attr.aria-label]="'Archive ' + record.name"
-                              (click)="deleteRecord(record)">
+                              (click)="archive(record)">
                         <mat-icon aria-hidden="true">archive</mat-icon>
                       </button>
                     } @else {
@@ -171,7 +175,7 @@
                               matTooltip="Restore"
                               [attr.aria-label]="'Restore ' + record.name"
                               [disabled]="state().pending"
-                              (click)="restoreRecord(record)"><mat-icon>restore</mat-icon></button>
+                              (click)="restore(record)"><mat-icon>restore</mat-icon></button>
                     }
                   }
                 </div>

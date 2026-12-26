@@ -20,13 +20,15 @@ export const DOCUMENTS_GROUPS: readonly SubmenuGroup[] = [
 
 export const DOCUMENTS_LINKS: readonly SubmenuItem[] = [
   {
-    id: 'initial-receipts',
+    id: 'stock-receipts',
+    permission: 'inventory.read',
     submenuGroupId: 'documents-stock-operations',
-    title: 'Opening stock',
+    title: 'Stock capitalization',
     icon: 'inventory',
-    description: 'Record opening quantities when starting stock accounting.',
+    description: 'Record opening stock and inventory-count surpluses.',
     target: {
-      route: '/documents/initial-receipts',
+      libraryId: 'stock-receipts',
+      path: '',
     },
   },
   {
@@ -57,12 +59,14 @@ export const DOCUMENTS_LINKS: readonly SubmenuItem[] = [
     },
   },
   {
-    id: 'stock-adjustments',
+    id: 'stock-write-offs',
+    permission: 'inventory.read',
     submenuGroupId: 'documents-stock-operations',
-    title: 'Stock adjustments',
+    title: 'Stock write-offs',
     icon: 'tune',
     target: {
-      route: '/documents/stock-adjustments',
+      libraryId: 'stock-write-offs',
+      path: '',
     },
   },
   {

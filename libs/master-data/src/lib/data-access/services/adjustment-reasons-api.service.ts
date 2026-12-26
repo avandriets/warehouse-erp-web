@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 
-import { MASTER_DATA_CONFIG } from '../../config';
+import { MASTER_DATA_API_CONFIG, MASTER_DATA_CONFIG } from '../../config';
 import type {
   AdjustmentReason,
   AdjustmentReasonCreate,
@@ -14,7 +14,7 @@ import type {
 @Injectable()
 export class AdjustmentReasonsApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${inject(MASTER_DATA_CONFIG).apiUrl.replace(/\/$/, '')}/reference-data/adjustment-reasons`;
+  private readonly base = `${(inject(MASTER_DATA_API_CONFIG, { optional: true }) ?? inject(MASTER_DATA_CONFIG)).apiUrl.replace(/\/$/, '')}/reference-data/adjustment-reasons`;
 
   list(query: AdjustmentReasonsQuery): Observable<AdjustmentReasonsPage> {
     return this.http.get<AdjustmentReasonsPage>(this.base, {

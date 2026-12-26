@@ -40,17 +40,27 @@ export default tseslint.config(
           depConstraints: [
             {
               sourceTag: 'scope:shell',
-              onlyDependOnLibsWithTags: ['scope:admin', 'scope:warehouse', 'scope:access-management', 'scope:shared'],
+              onlyDependOnLibsWithTags: [
+                'scope:admin',
+                'scope:warehouse',
+                'scope:master-data',
+                'scope:access-management',
+                'scope:shared',
+              ],
             },
             {
               sourceTag: 'scope:admin',
-              onlyDependOnLibsWithTags: ['scope:admin', 'scope:access-management', 'scope:shared'],
+              onlyDependOnLibsWithTags: ['scope:admin', 'scope:master-data', 'scope:access-management', 'scope:shared'],
             },
             {
               sourceTag: 'scope:access-management',
               onlyDependOnLibsWithTags: ['scope:access-management', 'scope:shared'],
             },
-            { sourceTag: 'scope:warehouse', onlyDependOnLibsWithTags: ['scope:warehouse', 'scope:shared'] },
+            {
+              sourceTag: 'scope:warehouse',
+              onlyDependOnLibsWithTags: ['scope:warehouse', 'scope:master-data', 'scope:shared'],
+            },
+            { sourceTag: 'scope:master-data', onlyDependOnLibsWithTags: ['scope:master-data', 'scope:shared'] },
             { sourceTag: 'scope:shared', onlyDependOnLibsWithTags: ['scope:shared'] },
             {
               sourceTag: 'type:app',

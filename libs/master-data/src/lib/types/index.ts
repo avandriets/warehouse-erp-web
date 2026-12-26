@@ -3,7 +3,7 @@ export * from './category';
 export * from './counterparty';
 export * from './currency';
 export type { DirectoryMode, DirectoryTableRow } from './directory';
-export * from './directory-status';
+export * from './directory-query';
 export * from './master-data-config';
 export * from './price-type';
 export * from './product';

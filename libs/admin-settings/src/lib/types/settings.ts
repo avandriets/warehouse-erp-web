@@ -1,5 +1,3 @@
-import type { ReferenceOption } from '@warehouse/shared';
-
 export interface EnterpriseFields {
   legal_name: string;
   display_name: string;
@@ -50,23 +48,4 @@ export interface NegativeStockValue extends VersionedRecord {
   scope_type: 'GLOBAL' | 'COMPANY' | 'WAREHOUSE' | 'CATEGORY' | 'PRODUCT';
   scope_id: string | null;
   value: boolean;
-}
-
-export interface SettingsSnapshot {
-  currencies: ReferenceOption[];
-  enterprise: EnterpriseSettings;
-  accounting: AccountingSettings;
-  numbering: DocumentNumbering[];
-  negative: NegativeStockValue[];
-}
-
-export type SettingsUpdate =
-  | { section: 'enterprise'; values: EnterpriseEditableFields }
-  | { section: 'accounting'; values: AccountingFields }
-  | { section: 'negative'; value: boolean }
-  | { section: 'numbering'; documentType: string; values: NumberingFields };
-
-export interface SettingsSaveRequest {
-  snapshot: SettingsSnapshot;
-  update: SettingsUpdate;
 }

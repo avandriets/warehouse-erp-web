@@ -11,7 +11,7 @@
       "fallbackCurrentVersionResolver": "disk"
     }
   },
-  "tags": ["scope:warehouse", "type:feature"],
+  "tags": ["scope:master-data", "type:feature"],
   "targets": {
     "build": {
       "executor": "@nx/angular:package",

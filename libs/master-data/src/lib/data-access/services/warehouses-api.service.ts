@@ -2,13 +2,13 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 
-import { MASTER_DATA_CONFIG } from '../../config';
+import { MASTER_DATA_API_CONFIG, MASTER_DATA_CONFIG } from '../../config';
 import type { Warehouse, WarehouseCreate, WarehousesPageResponse, WarehousesQuery, WarehouseUpdate } from '../../types';
 
 @Injectable()
 export class WarehousesApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${inject(MASTER_DATA_CONFIG).apiUrl.replace(/\/$/, '')}/warehouses`;
+  private readonly base = `${(inject(MASTER_DATA_API_CONFIG, { optional: true }) ?? inject(MASTER_DATA_CONFIG)).apiUrl.replace(/\/$/, '')}/warehouses`;
 
   list(query: WarehousesQuery): Observable<WarehousesPageResponse> {
     return this.http.get<WarehousesPageResponse>(this.base, {

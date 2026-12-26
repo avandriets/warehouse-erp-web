@@ -143,14 +143,14 @@
                               type="button"
                               [attr.aria-label]="'Archive ' + record.name"
                               [disabled]="state().pending"
-                              (click)="deleteRecord(record)"><mat-icon>archive</mat-icon></button>
+                              (click)="archive(record)"><mat-icon>archive</mat-icon></button>
                     } @else {
                       <button mat-icon-button
                               type="button"
                               matTooltip="Restore"
                               [attr.aria-label]="'Restore ' + record.name"
                               [disabled]="state().pending || record.active"
-                              (click)="restoreRecord(record)"><mat-icon>restore</mat-icon></button>
+                              (click)="restore(record)"><mat-icon>restore</mat-icon></button>
                     }
                   }
                 </div>

@@ -208,7 +208,7 @@
                               type="button"
                               [disabled]="state().pending || ratesState().pending || rates()?.base_currency?.id === record.id"
                               [attr.aria-label]="'Archive ' + record.name"
-                              (click)="deleteRecord(record)">
+                              (click)="archive(record)">
                         <mat-icon aria-hidden="true">archive</mat-icon>
                       </button>
                     } @else {
@@ -217,7 +217,7 @@
                               matTooltip="Restore"
                               [attr.aria-label]="'Restore ' + record.name"
                               [disabled]="state().pending || record.active"
-                              (click)="restoreRecord(record)"><mat-icon>restore</mat-icon></button>
+                              (click)="restore(record)"><mat-icon>restore</mat-icon></button>
                     }
                   }
                 </div>

@@ -6,19 +6,19 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { UIStateContainerComponent } from '@warehouse/shared';
+import { SingleSelect, UIStateContainerComponent } from '@warehouse/shared';
 import { finalize } from 'rxjs';
 
 import { MASTER_DATA_CONFIG } from '../../../../config';
 import { ProductDetailsApiService } from '../../../../data-access/services';
 import { ProductMeasurementsStore } from '../../../../data-access/stores';
 import type { Product, ProductMeasurement, Unit } from '../../../../types';
-import { UnitSelect } from '../../../units/components';
 
 @Component({
   selector: 'md-measurement-editor-dialog',
   providers: [ProductDetailsApiService, ProductMeasurementsStore],
   imports: [
+    SingleSelect,
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -27,7 +27,6 @@ import { UnitSelect } from '../../../units/components';
     MatInputModule,
     MatSelectModule,
     UIStateContainerComponent,
-    UnitSelect,
   ],
   templateUrl: './measurement-editor-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +36,9 @@ export class MeasurementEditorDialog {
   private readonly config = inject(MASTER_DATA_CONFIG);
   private readonly ref = inject<MatDialogRef<MeasurementEditorDialog, boolean>>(MatDialogRef);
   readonly data = inject<{ product: Product; record?: ProductMeasurement; units: Unit[] }>(MAT_DIALOG_DATA);
+  readonly measurementUnits = this.data.units.filter(
+    unit => unit.id !== this.data.product.storage_unit_id && unit.dimension !== 'OTHER',
+  );
   readonly state = computed(() => ({ resolved: true, rejected: false, pending: this.store.saving(), err: null }));
   readonly actionError = this.store.actionError;
   readonly form = new FormGroup({

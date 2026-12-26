@@ -1,0 +1,135 @@
+<div [formGroup]="form()">
+  <section aria-label="Products"
+           class="mt-1 min-w-0">
+    <div class="mb-3 flex items-center justify-between gap-3">
+      <h2 class="m-0 text-base font-semibold">Products <span class="ml-2 text-sm font-normal text-muted">{{ form().controls.lines.length }}
+          {{ form().controls.lines.length === 1 ? 'line' : 'lines' }}</span></h2>
+      @if (canEdit()) {
+        <button mat-stroked-button
+                aria-label="Add line"
+                type="button"
+                [disabled]="busy() || !ready()"
+                (click)="addLine.emit()"><mat-icon>add</mat-icon>Add line</button>
+      }
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-200 text-left text-sm">
+        <caption class="sr-only">Document lines</caption>
+        <thead>
+          <tr class="border-b border-outline bg-surface-container">
+            <th scope="col"
+                class="w-10 px-2 py-2 text-xs font-normal text-muted">#</th>
+            <th scope="col"
+                class="px-2 py-2 text-xs font-normal text-muted">Product</th>
+            <th scope="col"
+                class="w-36 px-2 py-2 text-right text-xs font-normal text-muted">Quantity</th>
+            <th scope="col"
+                class="w-16 px-2 py-2 text-xs font-normal text-muted"
+                matTooltip="Stock unit from the selected product.">Unit</th>
+            @if (!writeOff()) {
+              <th scope="col"
+                  class="w-36 px-2 py-2 text-right text-xs font-normal text-muted">Price</th>
+              <th scope="col"
+                  class="w-28 px-2 py-2 text-right text-xs font-normal text-muted"
+                  matTooltip="Quantity × price.">Amount</th>
+            }
+            <th scope="col"
+                class="w-12 px-2 py-2"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody formArrayName="lines">
+          @for (line of form().controls.lines.controls; track line.controls.id.value; let index = $index) {
+            <tr class="border-b border-outline"
+                [formGroupName]="index">
+              <td class="px-2 py-2 align-top pt-5 text-muted">{{ index + 1 }}</td>
+              <td class="min-w-60 px-2 py-2 align-top">
+                <ui-single-select formControlName="product_id"
+                                  required
+                                  subscriptSizing="dynamic"
+                                  bindValue="id"
+                                  bindLabel="name"
+                                  [label]="'Product ' + (index + 1)"
+                                  [items]="references().products"
+                                  [candidates]="availableProducts()"
+                                  [clearLabel]="'Clear product ' + (index + 1)"
+                                  [showLabel]="false"
+                                  [serverSearch]="true"
+                                  [disabledValues]="selectedProductIds()"
+                                  [allowArchived]="true"
+                                  [showError]="line.controls.product_id.invalid && line.controls.product_id.touched"
+                                  (searchRequested)="searchProducts.emit($event)"
+                                  (selectionChanged)="productSelected.emit(index)" />
+              </td>
+              <td class="px-2 py-2 align-top">
+                <mat-form-field appearance="outline"
+                                subscriptSizing="dynamic"
+                                class="w-36">
+                  <input matInput
+                         type="text"
+                         inputmode="decimal"
+                         formControlName="quantity"
+                         class="text-right tabular-nums"
+                         [attr.aria-label]="'Quantity ' + (index + 1)" />
+                  @if (line.controls.quantity.value && !line.controls.quantity.disabled) {
+                    <button mat-icon-button
+                            matSuffix
+                            type="button"
+                            [attr.aria-label]="'Clear quantity ' + (index + 1)"
+                            [matTooltip]="'Clear quantity ' + (index + 1)"
+                            (click)="$event.stopPropagation(); clearControl(line.controls.quantity)"><mat-icon>close</mat-icon></button>
+                  }
+                  <mat-error>Positive number; up to 9 decimal places.</mat-error>
+                </mat-form-field>
+              </td>
+              <td class="px-2 py-2 align-top pt-5">{{ unitName(line.controls.unit_id.value) }}</td>
+              @if (!writeOff()) {
+                <td class="px-2 py-2 align-top">
+                  <mat-form-field appearance="outline"
+                                  subscriptSizing="dynamic"
+                                  class="w-36">
+                    <input matInput
+                           type="text"
+                           inputmode="decimal"
+                           formControlName="price"
+                           class="text-right tabular-nums"
+                           [attr.aria-label]="'Price ' + (index + 1)" />
+                    @if (line.controls.price.value && !line.controls.price.disabled) {
+                      <button mat-icon-button
+                              matSuffix
+                              type="button"
+                              [attr.aria-label]="'Clear price ' + (index + 1)"
+                              [matTooltip]="'Clear price ' + (index + 1)"
+                              (click)="$event.stopPropagation(); clearControl(line.controls.price)"><mat-icon>close</mat-icon></button>
+                    }
+                    <mat-error>Nonnegative price; up to 9 decimal places.</mat-error>
+                  </mat-form-field>
+                </td>
+                <td class="px-2 py-2 text-right align-top pt-5 tabular-nums">{{ amount(index) }}</td>
+              }
+              <td class="px-2 py-2 align-top">
+                @if (canEdit()) {
+                  <button mat-icon-button
+                          matTooltip="Remove line"
+                          type="button"
+                          [attr.aria-label]="'Remove line ' + (index + 1)"
+                          [disabled]="busy()"
+                          (click)="removeLine.emit(index)"><mat-icon>delete_outline</mat-icon></button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td class="px-2 py-8 text-center text-muted"
+                  [attr.colspan]="writeOff() ? 5 : 7">No products yet. You can save an empty draft.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (!writeOff()) {
+      <div class="flex justify-end gap-6 px-2 py-4 text-sm tabular-nums"><span class="text-muted">Total amount</span><strong class="font-semibold"
+                aria-live="polite"
+                data-document-total>{{ totalAmount() }}</strong></div>
+    }
+  </section>
+</div>

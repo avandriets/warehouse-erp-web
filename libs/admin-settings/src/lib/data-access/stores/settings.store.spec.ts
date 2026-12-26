@@ -5,10 +5,16 @@ import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { AUTH_CONFIG } from '@warehouse/auth';
 
-import type { SettingsSnapshot } from '../../types';
+import type { AccountingSettings, DocumentNumbering, EnterpriseSettings, NegativeStockValue } from '../../types';
 import { SettingsStore } from './settings.store';
 
-const snapshot: SettingsSnapshot = {
+const snapshot: {
+  enterprise: EnterpriseSettings;
+  accounting: AccountingSettings;
+  numbering: DocumentNumbering[];
+  negative: NegativeStockValue[];
+  currencies: never[];
+} = {
   currencies: [],
   enterprise: {
     id: 'enterprise',
@@ -41,138 +47,140 @@ const snapshot: SettingsSnapshot = {
   negative: [],
 };
 
-describe('SettingsStore and its aggregate adapter', () => {
-  const snackBar = { open: vi.fn() };
+const negativePath = '/api/settings/definitions/inventory.negative_stock_allowed/values';
+
+describe('independent settings resources', () => {
   let http: HttpTestingController;
   let store: InstanceType<typeof SettingsStore>;
+  const snackBar = { open: vi.fn() };
   beforeEach(() => {
     snackBar.open.mockClear();
     TestBed.configureTestingModule({
       providers: [
         SettingsStore,
-        { provide: MatSnackBar, useValue: snackBar },
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AUTH_CONFIG, useValue: { apiUrl: '/api' } },
+        { provide: MatSnackBar, useValue: snackBar },
       ],
     });
-    store = TestBed.inject(SettingsStore);
     http = TestBed.inject(HttpTestingController);
+    store = TestBed.inject(SettingsStore);
   });
   afterEach(() => http.verify());
 
-  function flushLoad(): void {
-    http.expectOne('/api/settings/enterprise').flush(snapshot.enterprise);
-    http.expectOne('/api/settings/accounting').flush(snapshot.accounting);
-    http.expectOne('/api/settings/document-numbering').flush(snapshot.numbering);
-    http.expectOne(req => req.url === '/api/reference-data/currencies').flush({ items: [], total: 0 });
-    http.expectOne('/api/settings/definitions/inventory.negative_stock_allowed/values').flush(snapshot.negative);
+  function seed(): void {
+    store.enterprise.setData(snapshot.enterprise);
+    store.accounting.setData(snapshot.accounting);
+    store.negative.replaceAll(snapshot.negative);
+    store.numbering.replaceAll(snapshot.numbering);
   }
 
-  it('notifies only the owning store after a successful save, never after failure or cancellation', () => {
+  it('loads resources independently and starts requests only on subscription', () => {
+    const load = store.enterprise.load();
+    http.expectNone(() => true);
+    load.subscribe();
+    store.accounting.load().subscribe();
+    http.expectOne('/api/settings/enterprise').flush({}, { status: 503, statusText: 'Offline' });
+    http.expectOne('/api/settings/accounting').flush(snapshot.accounting);
+    expect(store.enterpriseState().rejected).toBe(true);
+    expect(store.accountingState().resolved).toBe(true);
+    store.enterprise.load().subscribe();
+    http.expectOne('/api/settings/enterprise').flush(snapshot.enterprise);
+    http.expectNone('/api/settings/accounting');
+    expect(store.enterprise.data()).toEqual(snapshot.enterprise);
+  });
+
+  it('saves only changed fields and allows unrelated sections to save independently', () => {
+    seed();
+    store.saveEnterprise({ ...snapshot.enterprise, display_name: 'Updated' }).subscribe();
+    store.saveAccounting({ ...snapshot.accounting, vat_enabled: true }).subscribe();
+    const enterprise = http.expectOne('/api/settings/enterprise');
+    const accounting = http.expectOne('/api/settings/accounting');
+    expect(enterprise.request.body).toEqual({ display_name: 'Updated' });
+    expect(accounting.request.body).toEqual({ vat_enabled: true });
+    store.saveEnterprise({ ...snapshot.enterprise, display_name: 'Duplicate' }).subscribe();
+    http.expectNone('/api/settings/enterprise');
+    accounting.flush({ ...snapshot.accounting, vat_enabled: true });
+    expect(store.enterprise.saving()).toBe(true);
+    expect(store.accounting.saving()).toBe(false);
+    enterprise.flush({ ...snapshot.enterprise, display_name: 'Updated' });
+    expect(store.numbering.entities()).toEqual(snapshot.numbering);
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves saved data after a failed write and retries without a version precondition', () => {
+    seed();
+    store.saveEnterprise({ ...snapshot.enterprise, display_name: 'Updated' }).subscribe();
+    http.expectOne('/api/settings/enterprise').flush({ detail: 'Locked' }, { status: 409, statusText: 'Conflict' });
+    expect(store.enterprise.data()).toEqual(snapshot.enterprise);
+    expect(store.enterprise.actionError()).toBe('Locked');
+    expect(store.enterpriseState().resolved).toBe(true);
+    expect(snackBar.open).not.toHaveBeenCalled();
+    store.saveEnterprise({ ...snapshot.enterprise, display_name: 'Updated' }).subscribe();
+    const retry = http.expectOne('/api/settings/enterprise');
+    expect(retry.request.body).toEqual({ display_name: 'Updated' });
+    retry.flush({ ...snapshot.enterprise, display_name: 'Updated' });
+  });
+
+  it('notifies only the requesting instance and cancels on unsubscribe', () => {
+    seed();
     const scope = Injector.create({ parent: TestBed.inject(Injector), providers: [SettingsStore] });
-    const other = scope.get(SettingsStore);
     try {
-      store.setData(snapshot);
-      other.setData(snapshot);
-      store.update({ section: 'accounting', values: { ...snapshot.accounting, vat_enabled: true } }).subscribe();
-      http.expectOne('/api/settings/accounting').flush({ ...snapshot.accounting, vat_enabled: true, version: 2 });
-      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith('Settings saved.', 'Dismiss', { duration: 4000 });
-      snackBar.open.mockClear();
-      other.update({ section: 'accounting', values: { ...snapshot.accounting, vat_enabled: true } }).subscribe();
-      http.expectOne('/api/settings/accounting').flush({}, { status: 409, statusText: 'Conflict' });
-      expect(snackBar.open).not.toHaveBeenCalled();
-      const cancelled = other
-        .update({ section: 'accounting', values: { ...snapshot.accounting, vat_enabled: true } })
-        .subscribe();
-      const request = http.expectOne('/api/settings/accounting');
+      const other = scope.get(SettingsStore);
+      other.enterprise.setData(snapshot.enterprise);
+      store.saveEnterprise({ ...snapshot.enterprise, display_name: 'Updated' }).subscribe();
+      http.expectOne('/api/settings/enterprise').flush({ ...snapshot.enterprise, display_name: 'Updated' });
+      expect(snackBar.open).toHaveBeenCalledTimes(1);
+      const cancelled = other.saveEnterprise({ ...snapshot.enterprise, display_name: 'Other' }).subscribe();
+      const request = http.expectOne('/api/settings/enterprise');
       cancelled.unsubscribe();
       expect(request.cancelled).toBe(true);
-      expect(snackBar.open).not.toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledTimes(1);
     } finally {
       scope.destroy();
     }
   });
 
-  it('loads all settings as one snapshot and keeps requests cold', () => {
-    const load = store.reload();
+  it('skips unchanged saves without reporting success', () => {
+    seed();
+    store.saveEnterprise(snapshot.enterprise).subscribe();
+    store.saveAccounting(snapshot.accounting).subscribe();
+    store.saveNumbering(snapshot.numbering[0], snapshot.numbering[0]).subscribe();
+    store.saveNegative(false).subscribe();
     http.expectNone(() => true);
-    expect(store.data()).toBeNull();
-    load.subscribe();
-    expect(store.requestState().pending).toBe(true);
-    flushLoad();
-    expect(store.data()).toEqual(snapshot);
-    expect(store.requestState()).toMatchObject({ resolved: true, pending: false, rejected: false });
+    expect(snackBar.open).not.toHaveBeenCalled();
   });
 
-  it('merges an update into the snapshot, blocks duplicate writes and reloads', () => {
-    store.reload().subscribe();
-    flushLoad();
-    const before = store.data()!;
-    const update = { section: 'enterprise' as const, values: { ...before.enterprise, display_name: 'Updated' } };
-    const save = store.update(update);
+  it('checks accounting dependencies without treating failed or pending settings as defaults', () => {
+    seed();
+    store.negative.reset();
+    store.saveAccounting({ ...snapshot.accounting, cost_accounting_enabled: true }).subscribe();
+    expect(store.validationError()).toContain('load negative-stock settings');
+    store.negative.replaceAll([
+      { id: 'scoped', version: 1, scope_type: 'WAREHOUSE', scope_id: 'warehouse', value: true },
+    ]);
+    store.saveAccounting({ ...snapshot.accounting, cost_accounting_enabled: true }).subscribe();
+    expect(store.validationError()).toContain('scoped overrides');
+    store.accounting.setData({ ...snapshot.accounting, cost_accounting_enabled: true });
+    store.saveNegative(true).subscribe();
+    expect(store.validationError()).toContain('unavailable');
     http.expectNone(() => true);
-    save.subscribe();
-    expect(store.saving()).toBe(true);
-    expect(store.savingSection()).toBe('enterprise');
-    expect(store.state()).toMatchObject({ resolved: true, pending: true, savingSection: 'enterprise' });
-    const request = http.expectOne('/api/settings/enterprise');
-    expect(request.request.body).toEqual({ display_name: 'Updated' });
-    store.update(update).subscribe();
-    store.reload().subscribe();
-    http.expectNone(() => true);
-    request.flush({ ...before.enterprise, display_name: 'Updated', version: 2 });
-    expect(store.data()?.accounting).toBe(before.accounting);
-    expect(store.data()?.numbering).toBe(before.numbering);
-    expect(store.data()?.negative).toBe(before.negative);
-    expect(store.saving()).toBe(false);
-    expect(store.savingSection()).toBeNull();
-    expect(store.state().pending).toBe(false);
-    store.update({ section: 'enterprise', values: { ...store.data()!.enterprise, display_name: 'Next' } }).subscribe();
-    const next = http.expectOne('/api/settings/enterprise');
-    next.flush({ ...before.enterprise, display_name: 'Next', version: 3 });
   });
 
-  it('keeps the snapshot and load state when a write fails and allows retry without version preconditions', () => {
-    store.reload().subscribe();
-    flushLoad();
-    const before = store.data();
-    store.update({ section: 'accounting', values: { ...snapshot.accounting, vat_enabled: true } }).subscribe();
+  it('retains scoped overrides when adding and updating the global negative-stock value', () => {
+    seed();
+    const scoped = { id: 'scoped', version: 1, scope_type: 'WAREHOUSE' as const, scope_id: 'warehouse', value: false };
+    store.negative.replaceAll([scoped]);
+    store.saveNegative(true).subscribe();
+    http.expectOne(negativePath).flush({ id: 'global', version: 1, scope_type: 'GLOBAL', scope_id: null, value: true });
+    expect(store.globalNegative()?.value).toBe(true);
+    expect(store.negative.entityById('scoped')).toEqual(scoped);
+    store.saveNegative(false).subscribe();
     http
-      .expectOne('/api/settings/accounting')
-      .flush({ detail: 'Record is referenced' }, { status: 409, statusText: 'Conflict' });
-    expect(store.data()).toBe(before);
-    expect(store.requestState()).toMatchObject({ resolved: true, rejected: false });
-    expect(store.actionError()).toContain('Record is referenced');
-    expect(store.saving()).toBe(false);
-    store.dismissActionError();
-    expect(store.actionError()).toBeNull();
-  });
-
-  it('does not request an unchanged save or report it as successful', () => {
-    store.reload().subscribe();
-    flushLoad();
-    store.update({ section: 'enterprise', values: snapshot.enterprise }).subscribe();
-    http.expectNone(() => true);
-    expect(store.saving()).toBe(false);
-    expect(store.savingSection()).toBeNull();
-    expect(store.state().pending).toBe(false);
-  });
-
-  it('enforces the negative-stock dependency in the adapter even without a form', () => {
-    store.setData({
-      ...snapshot,
-      negative: [{ id: 'negative', version: 1, scope_type: 'WAREHOUSE', scope_id: 'warehouse', value: true }],
-    });
-    store
-      .update({ section: 'accounting', values: { ...snapshot.accounting, cost_accounting_enabled: true } })
-      .subscribe();
-    http.expectNone(() => true);
-    expect(store.actionError()).toContain('scoped overrides');
-    expect(store.data()?.accounting.cost_accounting_enabled).toBe(false);
-    store.setData({ ...snapshot, accounting: { ...snapshot.accounting, cost_accounting_enabled: true } });
-    store.update({ section: 'negative', value: true }).subscribe();
-    http.expectNone(() => true);
-    expect(store.actionError()).toContain('unavailable');
+      .expectOne(negativePath)
+      .flush({ id: 'global', version: 2, scope_type: 'GLOBAL', scope_id: null, value: false });
+    expect(store.globalNegative()?.value).toBe(false);
+    expect(store.negative.entities()).toHaveLength(2);
   });
 });

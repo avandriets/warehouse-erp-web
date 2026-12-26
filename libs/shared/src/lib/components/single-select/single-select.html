@@ -1,0 +1,33 @@
+<mat-form-field appearance="outline"
+                class="w-full"
+                [subscriptSizing]="subscriptSizing()">
+  @if (showLabel()) { <mat-label>{{ label() }}</mat-label> }
+  <input #searchInput
+         matInput
+         placeholder="Code or name"
+         [attr.aria-label]="label()"
+         [formControl]="searchControl"
+         [matAutocomplete]="autocomplete"
+         [required]="required()"
+         [errorStateMatcher]="errorMatcher"
+         (input)="search(searchInput.value)"
+         (focus)="showOptions()"
+         (blur)="touched()" />
+  @if (searchControl.value && !searchControl.disabled) {
+    <button mat-icon-button
+            matSuffix
+            type="button"
+            [attr.aria-label]="clearLabel()"
+            (click)="clear()"><mat-icon>close</mat-icon></button>
+  }
+  <mat-autocomplete #autocomplete="matAutocomplete"
+                    [displayWith]="displayValue"
+                    (optionSelected)="select($event.option.value)">
+    @for (option of options(); track option[bindValue()]) {
+      <mat-option [value]="option">{{ option.code }} — {{ option[bindLabel()] }}</mat-option>
+    }
+    @empty { <mat-option disabled>No matching records</mat-option> }
+  </mat-autocomplete>
+  @if (hint()) { <mat-hint>{{ hint() }}</mat-hint> }
+  <mat-error>{{ errorMessage() }}</mat-error>
+</mat-form-field>

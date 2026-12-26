@@ -2,13 +2,13 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 
-import { MASTER_DATA_CONFIG } from '../../config';
+import { MASTER_DATA_API_CONFIG, MASTER_DATA_CONFIG } from '../../config';
 import type { Product, ProductCreate, ProductsPage, ProductsQuery, ProductUpdate } from '../../types';
 
 @Injectable()
 export class ProductsApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${inject(MASTER_DATA_CONFIG).apiUrl.replace(/\/$/, '')}/catalog/products`;
+  private readonly base = `${(inject(MASTER_DATA_API_CONFIG, { optional: true }) ?? inject(MASTER_DATA_CONFIG)).apiUrl.replace(/\/$/, '')}/catalog/products`;
 
   list(query: ProductsQuery): Observable<ProductsPage> {
     return this.http.get<ProductsPage>(this.base, {

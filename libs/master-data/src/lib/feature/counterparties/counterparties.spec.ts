@@ -42,7 +42,7 @@ describe('counterparty directory workflow', () => {
   const snackBar = { open: vi.fn() };
   const can = vi.fn(() => true);
   const guard = vi.fn(() => true);
-  const dialog = { open: vi.fn() };
+  const dialog = { openDialogs: [], open: vi.fn() };
   const close = vi.fn();
   beforeEach(async () => {
     snackBar.open.mockClear();
@@ -226,7 +226,7 @@ describe('counterparty directory workflow', () => {
     harness.detectChanges();
     expect(page.canCreate()).toBe(false);
     expect(page.canEdit()).toBe(false);
-    page.deleteRecord(party);
+    page.archive(party);
     expect(dialog.open).not.toHaveBeenCalled();
     expect(harness.routeNativeElement?.querySelector('a[href$="create"]')).toBeNull();
     expect(COUNTERPARTIES_ROUTES.map(route => route.data?.['permission'])).toEqual([

@@ -1,0 +1,71 @@
+<div class="overflow-x-auto">
+  <table mat-table
+         class="w-full min-w-190"
+         [dataSource]="rows()">
+    <ng-container matColumnDef="number">
+      <th *matHeaderCellDef
+          mat-header-cell
+          class="w-40 text-xs! font-normal! text-muted!">Number</th>
+      <td *matCellDef="let row"
+          mat-cell><a class="font-medium text-primary hover:underline"
+           queryParamsHandling="preserve"
+           [routerLink]="[row.id]">{{ row.number }}</a></td>
+    </ng-container>
+    <ng-container matColumnDef="document_date">
+      <th *matHeaderCellDef
+          mat-header-cell
+          class="w-48 text-xs! font-normal! text-muted!">Date</th>
+      <td *matCellDef="let row"
+          mat-cell
+          class="whitespace-nowrap tabular-nums">{{ row.document_date | date:'dd MMM yyyy, HH:mm' }}</td>
+    </ng-container>
+    <ng-container matColumnDef="warehouse">
+      <th *matHeaderCellDef
+          mat-header-cell
+          class="text-xs! font-normal! text-muted!">Warehouse</th>
+      <td *matCellDef="let row"
+          mat-cell>{{ warehouseName(row.warehouse_id) }}</td>
+    </ng-container>
+    <ng-container matColumnDef="status">
+      <th *matHeaderCellDef
+          mat-header-cell
+          class="w-32 text-xs! font-normal! text-muted!">Status</th>
+      <td *matCellDef="let row"
+          mat-cell><span class="rounded-full bg-surface-container px-2.5 py-1 text-xs text-muted"
+              [class.bg-primary-container!]="row.status === 'DRAFT'"
+              [class.text-on-primary-container!]="row.status === 'DRAFT'">{{ row.status === 'DRAFT' ? 'Draft' : 'Posted' }}</span></td>
+    </ng-container>
+    <ng-container matColumnDef="comment">
+      <th *matHeaderCellDef
+          mat-header-cell
+          class="text-xs! font-normal! text-muted!">Comment</th>
+      <td *matCellDef="let row"
+          mat-cell
+          class="text-muted"><span class="block max-w-72 truncate"
+              [matTooltip]="row.comment || ''">{{ row.comment || '—' }}</span></td>
+    </ng-container>
+    <tr *matHeaderRowDef="columns"
+        mat-header-row
+        class="h-10! bg-surface-container!"></tr>
+    <tr *matRowDef="let row; columns: columns"
+        mat-row
+        class="h-14!"></tr>
+    <tr *matNoDataRow>
+      <td class="border-b border-outline px-4 py-10 text-center"
+          [attr.colspan]="columns.length">
+        <h2 class="m-0 text-sm font-medium">{{ emptyTitle() }}</h2>
+        <p class="mt-1 mb-0 text-xs text-muted">{{ emptyDescription() }}</p>
+      </td>
+    </tr>
+  </table>
+</div>
+@if (total() > 0) {
+  <mat-paginator class="bg-transparent!"
+                 aria-label="Document pages"
+                 [length]="total()"
+                 [pageSize]="limit()"
+                 [pageIndex]="offset() / limit()"
+                 [pageSizeOptions]="[10, 25, 50, 100]"
+                 [disabled]="busy()"
+                 (page)="pageChanged.emit($event)" />
+}

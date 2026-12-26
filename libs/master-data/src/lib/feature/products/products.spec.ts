@@ -7,13 +7,13 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { SingleSelect } from '@warehouse/shared';
 import { of } from 'rxjs';
 
 import { MASTER_DATA_CONFIG } from '../../config';
 import { CategoriesApiService } from '../../data-access/services';
 import { CategoriesStore } from '../../data-access/stores';
 import type { Product, ProductBarcode, ProductMeasurement, ProductPackage, Unit } from '../../types';
-import { CategorySelect } from '../categories/components';
 import {
   ArchiveProductDetailDialog,
   AttributeEditorDialog,
@@ -23,7 +23,6 @@ import {
   ProductAttributes,
   ProductBarcodes,
   ProductMeasurements,
-  ProductReferenceSelect,
 } from './components';
 import { ProductEditor, Products } from './containers';
 import { PRODUCTS_ROUTES } from './products.routes';
@@ -57,7 +56,7 @@ describe('products workflow', () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
   const snack = { open: vi.fn() };
-  const dialog = { open: vi.fn() };
+  const dialog = { openDialogs: [], open: vi.fn() };
   const can = vi.fn<(permission: string) => boolean>(() => true);
   beforeEach(async () => {
     snack.open.mockClear();
@@ -110,12 +109,14 @@ describe('products workflow', () => {
     const next = http.expectOne(req => req.url === base);
     expect(next.request.params.get('offset')).toBe('20');
     next.flush({ items: [], total: 21 });
-    const picker = harness.routeDebugElement!.query(By.directive(CategorySelect)).componentInstance as CategorySelect;
-    picker.search();
-    picker.value.setValue('cat');
+    const picker = harness.routeDebugElement!.query(By.directive(SingleSelect)).componentInstance as SingleSelect;
+    picker.showOptions();
+    picker.searchControl.setValue('cat');
+    picker.search('cat');
     expect(picker.options().map(option => option.id)).toEqual(['category']);
     http.expectNone(req => req.method === 'GET');
-    picker.value.setValue(product.category!);
+    picker.searchControl.setValue(product.category!);
+    picker.select(product.category!);
     await harness.fixture.whenStable();
     const filter = http.expectOne(req => req.url === base);
     expect(filter.request.params.get('category_id')).toBe('category');
@@ -171,16 +172,32 @@ describe('products workflow', () => {
     const page = await harness.navigateByUrl('/custom/products/create?q=box', ProductEditor);
     references();
     harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelector('md-category-select mat-error')).toBeNull();
-    expect(harness.routeNativeElement?.querySelector('md-unit-select mat-error')).toBeNull();
+    expect(
+      harness.routeNativeElement
+        ?.querySelector('ui-single-select[formControlName="category_id"]')
+        ?.querySelector('mat-form-field')
+        ?.querySelector('mat-error'),
+    ).toBeNull();
+    expect(
+      harness.routeNativeElement
+        ?.querySelector('ui-single-select[formControlName="storage_unit_id"]')
+        ?.querySelector('mat-form-field')
+        ?.querySelector('mat-error'),
+    ).toBeNull();
     page.save();
     harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelector('md-category-select mat-error')?.textContent).toContain(
-      'Choose a category',
-    );
-    expect(harness.routeNativeElement?.querySelector('md-unit-select mat-error')?.textContent).toContain(
-      'Choose a unit',
-    );
+    expect(
+      harness.routeNativeElement
+        ?.querySelector('ui-single-select[formControlName="category_id"]')
+        ?.querySelector('mat-form-field')
+        ?.querySelector('mat-error')?.textContent,
+    ).toContain('Choose a category');
+    expect(
+      harness.routeNativeElement
+        ?.querySelector('ui-single-select[formControlName="storage_unit_id"]')
+        ?.querySelector('mat-form-field')
+        ?.querySelector('mat-error')?.textContent,
+    ).toContain('Choose a unit');
     http.expectNone(base);
     page.form.patchValue({
       code: ' BOX ',
@@ -232,10 +249,17 @@ describe('products workflow', () => {
     await harness.fixture.whenStable();
     details();
     harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelector('md-unit-select mat-hint')?.textContent).toContain(
-      'Stock is recorded in this unit. It cannot be changed after creation.',
-    );
-    expect(harness.routeNativeElement?.querySelector('md-unit-select button[matSuffix]')).toBeNull();
+    expect(
+      harness.routeNativeElement
+        ?.querySelector('ui-single-select[formControlName="storage_unit_id"]')
+        ?.querySelector('mat-form-field')
+        ?.querySelector('mat-hint')?.textContent,
+    ).toContain('Stock is recorded in this unit. It cannot be changed after creation.');
+    expect(
+      harness.routeNativeElement?.querySelector(
+        'ui-single-select[formControlName="storage_unit_id"] button[aria-label="Clear selection"]',
+      ),
+    ).toBeNull();
     expect(harness.routeNativeElement?.textContent).not.toContain('Choose an active unit.');
     expect(harness.routeNativeElement?.textContent).not.toContain('The storage unit cannot be changed.');
     expect(page.form.controls.code.disabled).toBe(true);
@@ -434,6 +458,22 @@ describe('measurement editor dialog', () => {
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
+  it('excludes the storage unit and unclassified units from measurement selection', () => {
+    const original = data.units;
+    try {
+      data.units = [...original, unit as Unit, { ...unit, id: 'other', dimension: 'OTHER' } as Unit];
+      const fixture = TestBed.createComponent(MeasurementEditorDialog);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.measurementUnits.map(option => option.id)).toEqual(['weight']);
+      fixture.componentInstance.form.controls.unit_id.setValue('other');
+      expect(fixture.componentInstance.form.controls.unit_id.hasError('referenceSelection')).toBe(true);
+      fixture.componentInstance.save();
+      http.expectNone(`${base}/one/measurements`);
+    } finally {
+      data.units = original;
+    }
+  });
+
   it('preserves exact decimal quantities', () => {
     const fixture = TestBed.createComponent(MeasurementEditorDialog);
     fixture.detectChanges();
@@ -506,8 +546,11 @@ describe('barcode table actions', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: MASTER_DATA_CONFIG, useValue: { apiUrl: '/api', hasPermission: () => true } },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
-        { provide: MatDialog, useValue: { open: vi.fn().mockReturnValue({ afterClosed: () => of(false) }) } },
+        { provide: MatSnackBar, useValue: { openDialogs: [], open: vi.fn() } },
+        {
+          provide: MatDialog,
+          useValue: { openDialogs: [], open: vi.fn().mockReturnValue({ afterClosed: () => of(false) }) },
+        },
       ],
     });
     const http = TestBed.inject(HttpTestingController);
@@ -563,7 +606,7 @@ describe.each(['barcodes', 'measurements'] as const)('%s status actions', kind =
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: MASTER_DATA_CONFIG, useValue: { apiUrl: '/api', hasPermission: () => true } },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { openDialogs: [], open: vi.fn() } },
       ],
     });
     const http = TestBed.inject(HttpTestingController);
@@ -605,50 +648,6 @@ describe.each(['barcodes', 'measurements'] as const)('%s status actions', kind =
   });
 });
 
-describe('ProductReferenceSelect local options', () => {
-  const option = { id: 'vat', code: 'VAT', name: 'VAT', active: true };
-  it('resolves parent-provided ids, filters locally, and emits selected ids', () => {
-    const fixture = TestBed.createComponent(ProductReferenceSelect);
-    fixture.componentRef.setInput('items', [option, { ...option, id: 'archived', active: false }]);
-
-    fixture.detectChanges();
-    const picker = fixture.componentInstance;
-    const changed = vi.fn();
-    picker.registerOnChange(changed);
-    picker.writeValue(option.id);
-    fixture.detectChanges();
-    expect(picker.value.value).toEqual(option);
-    expect(changed).not.toHaveBeenCalled();
-    picker.search();
-    expect(picker.options()).toEqual([option]);
-    picker.value.setValue('does not exist');
-    expect(picker.options()).toEqual([]);
-    expect(picker.validate()).toEqual({ referenceSelection: true });
-    picker.value.setValue(option);
-    expect(picker.validate()).toBeNull();
-    expect(changed).toHaveBeenLastCalledWith(option.id);
-    picker.clear();
-    expect(changed).toHaveBeenLastCalledWith(null);
-  });
-  it('retains archived selections and rejects ids missing from the snapshot', () => {
-    const fixture = TestBed.createComponent(ProductReferenceSelect);
-    fixture.componentRef.setInput('items', [{ ...option, active: false }]);
-    fixture.componentRef.setInput('allowArchived', true);
-
-    const picker = fixture.componentInstance;
-    picker.writeValue(option.id);
-    fixture.detectChanges();
-    expect(picker.validate()).toBeNull();
-    expect(picker.options()).toEqual([]);
-    picker.writeValue('missing');
-    expect(picker.validate()).toEqual({ referenceSelection: true });
-    fixture.componentRef.setInput('items', [{ ...option, id: 'missing' }]);
-    fixture.detectChanges();
-    expect(picker.value.value).toEqual({ ...option, id: 'missing' });
-    expect(picker.validate()).toBeNull();
-  });
-});
-
 describe('measurement archival confirmation', () => {
   let http: HttpTestingController;
   const ref = { close: vi.fn(), disableClose: false };
@@ -660,7 +659,7 @@ describe('measurement archival confirmation', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: MASTER_DATA_CONFIG, useValue: { apiUrl: '/api' } },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { openDialogs: [], open: vi.fn() } },
         { provide: MatDialogRef, useValue: ref },
         { provide: MAT_DIALOG_DATA, useValue: { kind: 'measurement', productId: 'one', record: { id: 'm' } } },
       ],
@@ -761,7 +760,7 @@ describe('attribute editor dialog', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: MASTER_DATA_CONFIG, useValue: { apiUrl: '/api' } },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { openDialogs: [], open: vi.fn() } },
         { provide: MAT_DIALOG_DATA, useValue: data },
         { provide: MatDialogRef, useValue: ref },
       ],

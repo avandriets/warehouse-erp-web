@@ -6,4 +6,3 @@ export * from './measurement-editor-dialog/measurement-editor-dialog';
 export * from './product-attributes/product-attributes';
 export * from './product-barcodes/product-barcodes';
 export * from './product-measurements/product-measurements';
-export * from './product-reference-select/product-reference-select';

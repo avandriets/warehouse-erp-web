@@ -32,7 +32,7 @@
         <button mat-stroked-button
                 type="button"
                 [disabled]="state().pending"
-                (click)="record.active ? statusActions.archive(record) : statusActions.restore(record)">{{ record.active ? 'Archive' : 'Restore' }}</button>
+                (click)="record.active ? archive(record) : restore(record)">{{ record.active ? 'Archive' : 'Restore' }}</button>
       }
     }
   </div>
@@ -79,10 +79,16 @@
             <mat-error>Enter a name (up to 255 characters).</mat-error>
           }
         </mat-form-field>
-        <md-category-select formControlName="parent_id"
-                            [items]="parentOptions()"
-                            [excludedId]="editing ? id() : null"
-                            [allowArchived]="editing" />
+        <ui-single-select label="Parent category"
+                          bindValue="id"
+                          bindLabel="name"
+                          class="w-full"
+                          hint="Leave empty for a root category."
+                          errorMessage="Choose a category from the list."
+                          formControlName="parent_id"
+                          [showError]="form.controls.parent_id.invalid && form.controls.parent_id.touched"
+                          [items]="parentOptions()"
+                          [allowArchived]="editing" />
         <mat-form-field appearance="outline">
           <mat-label>Description</mat-label>
           <textarea matInput

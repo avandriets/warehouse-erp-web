@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import type { Routes } from '@angular/router';
 import type { CanActivateFn } from '@angular/router';
+import { pendingChangesGuard } from '@warehouse/shared';
 
 import { MASTER_DATA_CONFIG } from '../../config';
 
@@ -16,12 +17,14 @@ export const WAREHOUSES_ROUTES: Routes = [
   },
   {
     path: 'create',
+    canDeactivate: [pendingChangesGuard],
     canActivate: [permissionGuard],
     data: { permission: 'warehouse.manage', mode: 'create' },
     loadComponent: () => import('./containers').then(m => m.WarehouseEditor),
   },
   {
     path: ':id/edit',
+    canDeactivate: [pendingChangesGuard],
     canActivate: [permissionGuard],
     data: { permission: 'warehouse.manage', mode: 'edit' },
     loadComponent: () => import('./containers').then(m => m.WarehouseEditor),

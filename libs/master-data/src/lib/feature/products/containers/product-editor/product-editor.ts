@@ -9,7 +9,15 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { UIStateStatus } from '@warehouse/shared';
-import { apiError, combineUIStates, entityEditorState, PageLayout, UIStateContainerComponent } from '@warehouse/shared';
+import {
+  apiError,
+  combineUIStates,
+  confirmUnsavedChanges,
+  entityEditorState,
+  PageLayout,
+  SingleSelect,
+  UIStateContainerComponent,
+} from '@warehouse/shared';
 import { distinctUntilChanged, finalize, map } from 'rxjs';
 
 import { MASTER_DATA_CONFIG } from '../../../../config';
@@ -22,15 +30,7 @@ import {
 } from '../../../../data-access/services';
 import { CategoriesStore, ProductsStore, UnitsStore, VatRatesStore } from '../../../../data-access/stores';
 import type { Product, ProductPackage, ProductUpdate } from '../../../../types';
-import { CategorySelect } from '../../../categories/components';
-import { UnitSelect } from '../../../units/components';
-import {
-  DeleteProductDialog,
-  ProductAttributes,
-  ProductBarcodes,
-  ProductMeasurements,
-  ProductReferenceSelect,
-} from '../../components';
+import { DeleteProductDialog, ProductAttributes, ProductBarcodes, ProductMeasurements } from '../../components';
 
 @Component({
   selector: 'md-product-editor',
@@ -46,6 +46,7 @@ import {
     ProductDetailsApiService,
   ],
   imports: [
+    SingleSelect,
     PageLayout,
     RouterLink,
     UIStateContainerComponent,
@@ -55,9 +56,6 @@ import {
     MatFormFieldModule,
     MatInputModule,
     MatIconModule,
-    CategorySelect,
-    UnitSelect,
-    ProductReferenceSelect,
     ProductAttributes,
     ProductBarcodes,
     ProductMeasurements,
@@ -205,6 +203,7 @@ export class ProductEditor {
       ? this.store.update({ id: this.id(), payload: update })
       : this.store.create({ ...payload, attributes: {}, code: values.code, storage_unit_id: values.storage_unit_id });
     request.pipe(finalize(() => this.applyFormLocks())).subscribe(saved => {
+      this.form.markAsPristine();
       if (this.editing) {
         this.back();
       } else {
@@ -256,6 +255,10 @@ export class ProductEditor {
     }
 
     this.store.update({ id: product.id, payload: { active: true } }).subscribe();
+  }
+
+  canLeave(): boolean {
+    return confirmUnsavedChanges(this.form.dirty, this.store.saving() || this.attributesSaving());
   }
 
   back(): void {

@@ -9,7 +9,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { MASTER_DATA_CONFIG } from '../../config';
 import type { Category } from '../../types';
 import { CATEGORIES_ROUTES } from './categories.routes';
-import { CategorySelect, DeleteCategoryDialog } from './components';
+import { DeleteCategoryDialog } from './components';
 import { Categories, CategoryEditor } from './containers';
 
 const base = '/api/catalog/categories';
@@ -30,7 +30,7 @@ describe('categories workflow', () => {
   const snackBar = { open: vi.fn() };
   const can = vi.fn(() => true);
   const guard = vi.fn(() => true);
-  const dialog = { open: vi.fn() };
+  const dialog = { openDialogs: [], open: vi.fn() };
   beforeEach(async () => {
     snackBar.open.mockClear();
     can.mockReset().mockReturnValue(true);
@@ -59,6 +59,33 @@ describe('categories workflow', () => {
     }
     harness.detectChanges();
   }
+
+  it('preserves dirty edits when leaving is cancelled and does not interrupt a pending save', async () => {
+    const page = await harness.navigateByUrl('/custom/categories/create', CategoryEditor);
+    references();
+    page.form.patchValue({ code: 'NEW', name: 'New category' });
+    page.form.markAsDirty();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      await TestBed.inject(Router).navigateByUrl('/custom/categories');
+      expect(TestBed.inject(Router).url).toBe('/custom/categories/create');
+      expect(page.form.controls.name.value).toBe('New category');
+      page.save();
+      const request = http.expectOne(req => req.url === base && req.method === 'POST');
+      confirm.mockClear();
+      await TestBed.inject(Router).navigateByUrl('/custom/categories');
+      expect(TestBed.inject(Router).url).toBe('/custom/categories/create');
+      expect(request.cancelled).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+      request.flush({ ...category, id: 'new', code: 'NEW', name: 'New category' });
+      await harness.fixture.whenStable();
+      expect(TestBed.inject(Router).url).toBe('/custom/categories');
+      expect(confirm).not.toHaveBeenCalled();
+      http.expectOne(req => req.url === base).flush({ items: [], total: 0 });
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 
   it('loads paginated search, filters roots, and navigates to direct children without loading a whole tree', async () => {
     const page = await harness.navigateByUrl('/custom/categories?q=Raw&offset=10&limit=10', Categories);
@@ -279,7 +306,7 @@ describe('categories workflow', () => {
     const page = await harness.navigateByUrl('/custom/categories', Categories);
     http.expectOne(req => req.url === base).flush({ items: [category], total: 1 });
     harness.detectChanges();
-    page.deleteRecord(category);
+    page.archive(category);
     expect(dialog.open).not.toHaveBeenCalled();
     expect(harness.routeNativeElement?.querySelector('a[href$="create"]')).toBeNull();
     expect(
@@ -290,50 +317,6 @@ describe('categories workflow', () => {
       'catalog.create',
       'catalog.edit',
     ]);
-  });
-});
-
-describe('CategorySelect local options', () => {
-  const option = category;
-  it('resolves parent-provided ids, filters locally, and emits selected ids', () => {
-    const fixture = TestBed.createComponent(CategorySelect);
-    fixture.componentRef.setInput('items', [option, { ...option, id: 'archived', active: false }]);
-
-    fixture.detectChanges();
-    const picker = fixture.componentInstance;
-    const changed = vi.fn();
-    picker.registerOnChange(changed);
-    picker.writeValue(option.id);
-    fixture.detectChanges();
-    expect(picker.value.value).toEqual(option);
-    expect(changed).not.toHaveBeenCalled();
-    picker.search();
-    expect(picker.options()).toEqual([option]);
-    picker.value.setValue('does not exist');
-    expect(picker.options()).toEqual([]);
-    expect(picker.validate()).toEqual({ categorySelection: true });
-    picker.value.setValue(option);
-    expect(picker.validate()).toBeNull();
-    expect(changed).toHaveBeenLastCalledWith(option.id);
-    picker.clear();
-    expect(changed).toHaveBeenLastCalledWith(null);
-  });
-  it('retains archived selections and rejects ids missing from the snapshot', () => {
-    const fixture = TestBed.createComponent(CategorySelect);
-    fixture.componentRef.setInput('items', [{ ...option, active: false }]);
-    fixture.componentRef.setInput('allowArchived', true);
-
-    const picker = fixture.componentInstance;
-    picker.writeValue(option.id);
-    fixture.detectChanges();
-    expect(picker.validate()).toBeNull();
-    expect(picker.options()).toEqual([]);
-    picker.writeValue('missing');
-    expect(picker.validate()).toEqual({ categorySelection: true });
-    fixture.componentRef.setInput('items', [{ ...option, id: 'missing' }]);
-    fixture.detectChanges();
-    expect(picker.value.value).toEqual({ ...option, id: 'missing' });
-    expect(picker.validate()).toBeNull();
   });
 });
 
